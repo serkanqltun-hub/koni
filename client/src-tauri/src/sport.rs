@@ -659,8 +659,10 @@ struct Metas {
 
 // ---------------------------------------------------------------- dahili fikstür çekici
 
-static FEED_CACHE: LazyLock<Mutex<HashMap<String, (Instant, Vec<MatchCard>)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Fikstür önbelleği: anahtar → (çekildiği an, kartlar).
+type FeedCache = HashMap<String, (Instant, Vec<MatchCard>)>;
+
+static FEED_CACHE: LazyLock<Mutex<FeedCache>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static CARD_BY_ID: LazyLock<Mutex<HashMap<String, MatchCard>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -1809,7 +1811,7 @@ pub async fn streams(list: &[Addon], kind: &str, id: &str) -> StreamList {
         }
     }
     out.streams
-        .sort_by(|a, b| stream_quality_score(b).cmp(&stream_quality_score(a)));
+        .sort_by_key(|a| std::cmp::Reverse(stream_quality_score(a)));
     out
 }
 
