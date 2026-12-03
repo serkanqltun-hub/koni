@@ -36,7 +36,7 @@ pub fn http() -> &'static reqwest::Client {
     &CLIENT
 }
 
-async fn get_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
+pub(crate) async fn get_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
     let res = http()
         .get(url)
         .send()
@@ -54,11 +54,30 @@ async fn get_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> 
 pub struct Addon {
     pub url: String,
     pub name: String,
+    /// Manifestteki `types` (eski kayıtlarda boş: her türe sorulur).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<String>,
+    /// Manifestteki `resources` adları (eski kayıtlarda boş).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<String>,
+    /// Spor sekmesinde gösterilen `sports` katalogları.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub catalogs: Vec<Catalog>,
+}
+
+/// Manifestteki bir katalog (`catalogs[]`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Catalog {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
 }
 
 impl Addon {
     /// Kaynak isteklerinin kökü (`…/manifest.json` olmadan).
-    fn base(&self) -> &str {
+    pub(crate) fn base(&self) -> &str {
         self.url
             .strip_suffix(MANIFEST)
             .unwrap_or(&self.url)
@@ -113,6 +132,10 @@ struct Manifest {
     name: String,
     #[serde(default)]
     resources: Vec<Resource>,
+    #[serde(default)]
+    types: Vec<String>,
+    #[serde(default)]
+    catalogs: Vec<Catalog>,
 }
 
 /// `resources` öğesi: düz ad ya da `{ name, types, idPrefixes }`.
@@ -129,10 +152,21 @@ pub async fn add(dir: &Path, url: &str) -> Result<Vec<Addon>, String> {
     let m: Manifest = get_json(&url)
         .await
         .map_err(|e| tr!("manifest okunamadı: {e}", "couldn't read manifest: {e}"))?;
-    let streams = m.resources.iter().any(|r| match r {
-        Resource::Name(n) | Resource::Full { name: n } => n == "stream" || n == "subtitles",
-    });
-    if !streams {
+    let resources: Vec<String> = m
+        .resources
+        .iter()
+        .map(|r| match r {
+            Resource::Name(n) | Resource::Full { name: n } => n.clone(),
+        })
+        .collect();
+    let streams = resources.iter().any(|n| n == "stream" || n == "subtitles");
+    let catalogs: Vec<Catalog> = m
+        .catalogs
+        .into_iter()
+        .filter(|c| c.kind == crate::sport::SPORTS && !c.id.trim().is_empty())
+        .collect();
+    // `sports` tipli addon kendiliğinden Spor sekmesine düşer (yalnız katalog da olabilir).
+    if !streams && catalogs.is_empty() {
         return Err(tr!(
             "{} kaynak (stream) sunmuyor",
             "{} doesn't offer streams",
@@ -146,7 +180,13 @@ pub async fn add(dir: &Path, url: &str) -> Result<Vec<Addon>, String> {
         } else {
             m.name.trim().to_string()
         };
-        list.push(Addon { url, name });
+        list.push(Addon {
+            url,
+            name,
+            types: m.types,
+            resources,
+            catalogs,
+        });
         save(dir, &list)?;
     }
     Ok(list)
@@ -346,7 +386,11 @@ pub async fn streams(addons: &[Addon], kind: &str, id: &str) -> Result<StreamLis
     if !matches!(kind, "movie" | "series") || !valid_id(id) {
         return Err(trs("geçersiz başlık", "invalid title").into());
     }
-    let calls = addons.iter().map(|a| async move {
+    // Yalnız spor sunan addon'a film/dizi sorulmaz (eski kayıtlarda `types` boş: sorulur).
+    let addons = addons
+        .iter()
+        .filter(|a| a.types.is_empty() || a.types.iter().any(|t| t == kind));
+    let calls = addons.map(|a| async move {
         let url = format!("{}/stream/{kind}/{id}.json", a.base());
         (a, get_json::<Streams>(&url).await)
     });
@@ -1097,6 +1141,9 @@ mod tests {
         let a = Addon {
             url: "https://addon.example/cfg/manifest.json".into(),
             name: "A".into(),
+            types: Vec::new(),
+            resources: Vec::new(),
+            catalogs: Vec::new(),
         };
         assert_eq!(a.base(), "https://addon.example/cfg");
     }

@@ -63,7 +63,7 @@
 <div class="group glass-card">
   {#each addons as a (a.url)}
     <div class="item">
-      <div class="grow"><b>{a.name}</b><small class="mono url" title={a.url}>{a.url}</small></div>
+      <div class="grow"><b>{a.name}{#if a.catalogs?.length}<span class="tag">{t("Spor")}</span>{/if}</b><small class="mono url" title={a.url}>{a.url}</small></div>
 
       <button disabled={busy} onclick={() => removeAddon(a.url)}>{t("Kaldır")}</button>
     </div>
@@ -71,7 +71,7 @@
   <div class="item col">
     <div>
       <b>{t("Addon ekle")}</b>
-      <small>{t("Stremio addon manifest adresi (…/manifest.json). Addon'u kendi sağlayıcı anahtarınla yapılandır ve oluşan bağlantıyı (anahtar dahil) olduğu gibi buraya ekle. Bağlantı yalnızca bu bilgisayarda durur, odada paylaşılmaz; herkesin KONİ'si aynı bölümü kendi addon'undan bulup senkron açar. Birden çok adresi boşlukla ayırarak tek seferde ekleyebilirsin.")}</small>
+      <small>{t("Stremio addon manifest adresi (…/manifest.json). Addon'u kendi sağlayıcı anahtarınla yapılandır ve oluşan bağlantıyı (anahtar dahil) olduğu gibi buraya ekle. Bağlantı yalnızca bu bilgisayarda durur, odada paylaşılmaz; herkesin KONİ'si aynı bölümü kendi addon'undan bulup senkron açar. Birden çok adresi boşlukla ayırarak tek seferde ekleyebilirsin.")} {t("Manifestinde \"sports\" tipi olan addon Spor sekmesinde de görünür.")}</small>
     </div>
     <div class="row">
       <input class="mono grow" bind:value={addonDraft} placeholder={t("https://…/manifest.json (birden çok olabilir)")}
@@ -96,4 +96,5 @@
   .url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .err { color: var(--red, #ff453a); }
   .err { font-size: 13px; margin-top: 12px; }
+  .tag { margin-left: 8px; padding: 1px 7px; border-radius: 8px; font-size: 11px; font-weight: 650; background: rgba(255, 159, 10, 0.18); color: #ff9f0a; }
 </style>

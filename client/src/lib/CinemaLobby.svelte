@@ -14,7 +14,7 @@
   import LibraryPane from "./LibraryPane.svelte";
   import RoomHistory from "./RoomHistory.svelte";
 
-  let { value = $bindable(""), people, room, busy, error, hue, onOpen, onTitles, onNight, onDownload, onResume, onDetail, onCall = null }: {
+  let { value = $bindable(""), people, room, busy, error, hue, onOpen, onTitles, onSport, onNight, onDownload, onResume, onDetail, onCall = null }: {
     value: string;
     /** Odadakiler (tek başınaysa boş). */
     people: { id: string; name: string }[];
@@ -26,6 +26,8 @@
     hue: (name: string) => number;
     onOpen: (text: string) => void;
     onTitles: (query: string) => void;
+    /** Spor sekmesi (`sports` tipli addon katalogları). */
+    onSport: () => void;
     onNight: (() => void) | null;
     onDownload: ((url: string) => void) | null;
     onResume: (r: ResumeEntry) => void;
@@ -146,9 +148,13 @@
           {/if}
         </button>
       {/if}
-      <button class="src wide" onclick={() => onTitles(direct(text) ? "" : text)}>
+      <button class="src" onclick={() => onTitles(direct(text) ? "" : text)}>
         <span class="ico green"><Icon name="film" size={20} /></span>
         <h3>{t("Film & Dizi")}</h3><p>{room ? t("Film ve dizi ara, herkes kendi hesabıyla açar") : t("Film ve dizi ara")}</p>
+      </button>
+      <button class="src" onclick={onSport}>
+        <span class="ico orange"><Icon name="trophy" size={20} /></span>
+        <h3>{t("Spor")}</h3><p>{room ? t("Maç seç, herkes kendi kaynağından senkron açar") : t("Eklediğin spor kataloglarından maç seç")}</p>
       </button>
     </div>
     <div class="cont">
@@ -243,7 +249,7 @@
     transition: transform 0.2s, border-color 0.2s, background 0.2s;
   }
   .src:hover { transform: translateY(-2px); border-color: var(--line-2); background: rgba(255, 255, 255, 0.07); }
-  .src.wide, .src.night { grid-column: span 2; }
+  .src.night { grid-column: span 2; }
   .src h3 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
   .src p { margin: 0; color: var(--text-2); font-size: 12.5px; }
   .ico { position: absolute; top: 16px; left: 18px; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; }

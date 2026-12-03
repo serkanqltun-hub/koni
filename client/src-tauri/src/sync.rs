@@ -593,7 +593,10 @@ impl MediaSync {
             return;
         }
         self.job = None; // oda başka medyaya geçti: süren indirme durur
-        if matches!(m.kind, MediaKind::Url | MediaKind::Debrid) {
+        if matches!(
+            m.kind,
+            MediaKind::Url | MediaKind::Debrid | MediaKind::Match
+        ) {
             // Çözüm birkaç sn sürer; eski parça bu arada yüklü kalırsa motor onun konumunu
             // (biten şarkıda sonu) yeni medyanın konumu sanır: oda 0'dan başlarken "öndeyim"
             // diye başlangıcı o kadar erteler, yeni şarkı dakikalarca başlamaz. Durdurulunca
@@ -705,6 +708,30 @@ impl MediaSync {
                 self.loaded = Some(m.src.clone());
                 log_err("stop", mpv.command(&["stop"]));
                 let _ = app.emit("sync://media", event("ready", None));
+            }
+            MediaKind::Match => {
+                self.loaded = Some(m.src.clone());
+                self.file_shown = None;
+                let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+                let _ = app.emit("sync://media", event("resolving", None));
+                let (app, mpv, latest) = (app.clone(), mpv.clone(), self.generation.clone());
+                let base = event("ready", None);
+                let kind = m.file.clone();
+                tauri::async_runtime::spawn(async move {
+                    let res = crate::sport::resolve(&app, &kind, &base.src, &base.title).await;
+                    if latest.load(Ordering::SeqCst) != generation {
+                        return; // oda bu arada başka medyaya geçti
+                    }
+                    let ev = match res.and_then(|s| media::load(&mpv, &s).map(|()| s.title)) {
+                        Ok(title) => MediaEvent { title, ..base },
+                        Err(e) => MediaEvent {
+                            status: "error",
+                            error: Some(e),
+                            ..base
+                        },
+                    };
+                    let _ = app.emit("sync://media", ev);
+                });
             }
             MediaKind::Debrid => {
                 self.loaded = Some(m.src.clone());
@@ -1103,10 +1130,12 @@ async fn run(
                 // gelse de (tek şarkılık liste, çalan yeniden eklendi) baştan yüklenir.
                 if let ServerMsg::State(rs) = &msg {
                     let newer = engine.room().is_none_or(|r| rs.seq > r.seq);
-                    let stream = rs
-                        .media
-                        .as_ref()
-                        .is_some_and(|m| matches!(m.kind, MediaKind::Url | MediaKind::Debrid));
+                    let stream = rs.media.as_ref().is_some_and(|m| {
+                        matches!(
+                            m.kind,
+                            MediaKind::Url | MediaKind::Debrid | MediaKind::Match
+                        )
+                    });
                     if newer && stream && rs.cause == "media" {
                         room_media.loaded = None;
                     }

@@ -4,10 +4,10 @@
 import { listsGet, listsProgress, listsRemove, type Progress } from "./player";
 import { markFileSeen } from "./library.svelte";
 
-/** Kaydedilen medya. `debrid`'de `src` infoHash, `file`/`idx` dosya ipucu. */
+/** Kaydedilen medya. `debrid`'de `src` infoHash, `file`/`idx` dosya ipucu; `match`'te `src` maç kimliği, `file` katalog tipi. */
 export interface ResumeMedia {
   src: string;
-  kind: "url" | "file" | "download" | "debrid";
+  kind: "url" | "file" | "download" | "debrid" | "match";
   title: string;
   file?: string;
   idx?: number;

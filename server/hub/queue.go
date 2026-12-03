@@ -216,9 +216,9 @@ func (r *Room) trackFailed(m *Member) bool {
 			bad++
 		}
 	}
-	// Personal-source media (kind "debrid"): each member plays it with their own provider,
-	// so members without one never take the film away from those who have it.
-	if bad*2 > n && r.media.Kind != "debrid" {
+	// Personal-source media (kind "debrid", "match"): each member plays it with their own
+	// provider, so members without one never take it away from those who have it.
+	if bad*2 > n && r.media.Kind != "debrid" && r.media.Kind != "match" {
 		return true
 	}
 	if !m.detached {

@@ -8,7 +8,7 @@ import (
 )
 
 // Protocol version, see docs/PROTOCOL.md.
-const ProtocolVersion = "p0.28"
+const ProtocolVersion = "p0.29"
 
 // Inbound is the union of all client→server messages; fields are used per type "t".
 type Inbound struct {
@@ -182,6 +182,8 @@ type ByInfo struct {
 // Kind "page" (p0.20): Src is a web page; every member opens it in Keşfet's browser
 // and the page's own <video> follows the room clock (tarayıcıda senkron). The room
 // switches to the browse view.
+// Kind "match" (p0.29): Src is a match id from a sports catalog and File the catalog
+// type; every member opens the match from their own addons, only the clock is shared.
 type Media struct {
 	Kind     string  `json:"kind"`
 	Src      string  `json:"src"`
