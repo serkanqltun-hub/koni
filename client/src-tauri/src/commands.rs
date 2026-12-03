@@ -1912,12 +1912,8 @@ pub async fn sport_match(app: AppHandle, kind: String, id: String) -> CmdResult<
     if !crate::sport::valid_kind(&kind) || !crate::sport::valid_id(&id) {
         return Err(trs("geçersiz maç", "invalid match").into());
     }
-    let list = crate::sport::addons(&addons_dir(&app)?);
-    let (meta, list) = futures_util::future::join(
-        crate::sport::meta(&list, &kind, &id),
-        crate::sport::streams(&list, &kind, &id),
-    )
-    .await;
+    let addons = crate::sport::addons(&addons_dir(&app)?);
+    let (meta, list) = crate::sport::fetch_match(&addons, &kind, &id).await;
     Ok(SportMatch { meta, list })
 }
 

@@ -3,7 +3,7 @@
   // bileşen: anahtar anahtar zincirinde, addon listesi bu bilgisayarda (addons.json).
   import { t, tx } from "./i18n.svelte";
   import {
-    addonAdd, addonRemove, addonsList, debridClearKey, debridStatus,
+    addonAdd, addonRemove, addonsList, debridClearKey, debridStatus, isSportAddon,
     type Addon, type DebridStatus,
   } from "./player";
 
@@ -63,7 +63,7 @@
 <div class="group glass-card">
   {#each addons as a (a.url)}
     <div class="item">
-      <div class="grow"><b>{a.name}{#if a.catalogs?.length}<span class="tag">{t("Spor")}</span>{/if}</b><small class="mono url" title={a.url}>{a.url}</small></div>
+      <div class="grow"><b>{a.name}{#if isSportAddon(a)}<span class="tag">{t("Spor")}</span>{/if}</b><small class="mono url" title={a.url}>{a.url}</small></div>
 
       <button disabled={busy} onclick={() => removeAddon(a.url)}>{t("Kaldır")}</button>
     </div>

@@ -711,6 +711,10 @@ impl MediaSync {
             }
             MediaKind::Match => {
                 self.loaded = Some(m.src.clone());
+                if !crate::sport::can_open_room_match(app) {
+                    show_file("no_provider");
+                    return;
+                }
                 self.file_shown = None;
                 let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
                 let _ = app.emit("sync://media", event("resolving", None));

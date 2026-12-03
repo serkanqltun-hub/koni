@@ -154,7 +154,7 @@
       </button>
       <button class="src" onclick={onSport}>
         <span class="ico orange"><Icon name="trophy" size={20} /></span>
-        <h3>{t("Spor")}</h3><p>{room ? t("Maç seç, herkes kendi kaynağından senkron açar") : t("Eklediğin spor kataloglarından maç seç")}</p>
+        <h3>{t("Spor")}</h3><p>{room ? t("Maç seç, herkes kendi kaynağından senkron açar") : t("Futbol, basketbol ve motor sporları fikstürü")}</p>
       </button>
     </div>
     <div class="cont">
