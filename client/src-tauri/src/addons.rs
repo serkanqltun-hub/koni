@@ -73,6 +73,20 @@ pub struct Catalog {
     pub id: String,
     #[serde(default)]
     pub name: String,
+    /// Katalog filtreleri (`genre`, `search`, `skip`…); isteğe `ad=değer` olarak eklenir.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra: Vec<Extra>,
+}
+
+/// Katalog `extra` girdisi.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Extra {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub is_required: bool,
 }
 
 impl Addon {
@@ -146,7 +160,8 @@ enum Resource {
     Full { name: String },
 }
 
-/// Manifesti doğrular (kaynak sunmalı) ve listeye ekler; aynı adres yeniden eklenmez.
+/// Manifesti doğrular (kaynak ya da spor katalogu sunmalı) ve listeye ekler; aynı adres
+/// yeniden eklenirse kaydı tazelenir.
 pub async fn add(dir: &Path, url: &str) -> Result<Vec<Addon>, String> {
     let url = normalize_manifest(url)?;
     let m: Manifest = get_json(&url)
@@ -173,22 +188,25 @@ pub async fn add(dir: &Path, url: &str) -> Result<Vec<Addon>, String> {
             m.name
         ));
     }
+    let name = if m.name.trim().is_empty() {
+        url.clone()
+    } else {
+        m.name.trim().to_string()
+    };
+    let entry = Addon {
+        url,
+        name,
+        types: m.types,
+        resources,
+        catalogs,
+    };
+    // Aynı adres yeniden eklenirse manifest tazelenir (yeni katalog ve filtreler).
     let mut list = load(dir);
-    if !list.iter().any(|a| a.url == url) {
-        let name = if m.name.trim().is_empty() {
-            url.clone()
-        } else {
-            m.name.trim().to_string()
-        };
-        list.push(Addon {
-            url,
-            name,
-            types: m.types,
-            resources,
-            catalogs,
-        });
-        save(dir, &list)?;
+    match list.iter_mut().find(|a| a.url == entry.url) {
+        Some(old) => *old = entry,
+        None => list.push(entry),
     }
+    save(dir, &list)?;
     Ok(list)
 }
 

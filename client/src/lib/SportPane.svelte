@@ -35,16 +35,65 @@
   }
   $effect(() => { loadCatalogs(); });
 
+  // Katalog filtreleri (manifestteki `extra`): seçenekli olanlar açılır liste, `search` arama
+  // kutusu, `skip` "Daha fazla". Zorunlu filtre ilk seçenekle başlar.
+  let filters = $state<Record<string, string>>({});
+  let query = $state("");
+  let searched = $state("");
+  let more = $state(false);
+  const selects = $derived(cur?.extra.filter((e) => e.name !== "search" && e.name !== "skip" && e.options?.length) ?? []);
+  const canSearch = $derived(!!cur?.extra.some((e) => e.name === "search"));
+  const canPage = $derived(!!cur?.extra.some((e) => e.name === "skip"));
+  const LABELS: Record<string, string> = { genre: "Tür", season: "Sezon", stage: "Aşama" };
+  let catKey = "";
   $effect(() => {
     const c = cur;
-    cards = [];
-    if (!c) return;
-    loading = true;
-    sportCatalog(c)
-      .then((list) => { if (cur === c) cards = list; })
-      .catch((e) => onError(String(e)))
-      .finally(() => { if (cur === c) loading = false; });
+    const k = c ? `${c.addon}|${c.id}` : "";
+    if (k === catKey) return;
+    catKey = k;
+    filters = Object.fromEntries((c?.extra ?? []).filter((e) => e.isRequired && e.options?.length).map((e) => [e.name, e.options![0]]));
+    query = "";
+    searched = "";
   });
+  function params(skip = 0): [string, string][] {
+    const p: [string, string][] = Object.entries(filters).filter(([, v]) => v);
+    if (searched) p.push(["search", searched]);
+    if (skip) p.push(["skip", String(skip)]);
+    return p;
+  }
+  let loadKey = "";
+  $effect(() => {
+    const c = cur;
+    const p = params();
+    cards = [];
+    more = false;
+    if (!c) return;
+    const key = JSON.stringify([c.addon, c.id, p]);
+    loadKey = key;
+    loading = true;
+    sportCatalog(c, p)
+      .then((list) => { if (loadKey === key) { cards = list; more = canPage && list.length > 0; } })
+      .catch((e) => onError(String(e)))
+      .finally(() => { if (loadKey === key) loading = false; });
+  });
+  async function loadMore() {
+    const c = cur;
+    if (!c || loading) return;
+    const key = loadKey;
+    loading = true;
+    try {
+      const list = await sportCatalog(c, params(cards.length));
+      if (loadKey !== key) return;
+      const have = new Set(cards.map((x) => x.id));
+      const fresh = list.filter((x) => !have.has(x.id));
+      cards = [...cards, ...fresh];
+      more = fresh.length > 0;
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      if (loadKey === key) loading = false;
+    }
+  }
 
   /** Açık maç: künye + kaynaklar. */
   let picked = $state<MatchCard | null>(null);
@@ -132,10 +181,26 @@
       <button class="white" onclick={() => (setup = true)}>{t("Addon ekle")}</button>
     </div>
   {:else}
+    {#if selects.length || canSearch}
+      <div class="filters">
+        {#each selects as e (e.name)}
+          <select value={filters[e.name] ?? ""} title={t(LABELS[e.name] ?? e.name)}
+            onchange={(ev) => (filters = { ...filters, [e.name]: ev.currentTarget.value })}>
+            {#if !e.isRequired}<option value="">{t(LABELS[e.name] ?? e.name)}: {t("Tümü")}</option>{/if}
+            {#each e.options ?? [] as o}<option value={o}>{o}</option>{/each}
+          </select>
+        {/each}
+        {#if canSearch}
+          <input class="search" bind:value={query} placeholder={t("Maç ara…")}
+            onkeydown={(ev) => ev.key === "Enter" && (searched = query.trim())} />
+          {#if searched}<button class="chip" onclick={() => { query = ""; searched = ""; }}>{searched} ✕</button>{/if}
+        {/if}
+      </div>
+    {/if}
     <div class="grid">
       {#each cards as c (c.id)}
         <button class="card" onclick={() => pick(c)}>
-          <div class="pg">
+          <div class="pg" class:land={c.posterShape === "landscape"} class:sq={c.posterShape === "square"}>
             {#if c.poster && !failed.has(c.id)}
               <img src={c.poster} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => (failed = new Set(failed).add(c.id))} />
             {:else}<Icon name="trophy" size={26} />{/if}
@@ -144,9 +209,10 @@
           {#if c.releaseInfo}<small>{c.releaseInfo}</small>{/if}
         </button>
       {:else}
-        <div class="hint">{loading || catalogs === null ? t("Okunuyor…") : t("Bu katalog boş.")}</div>
+        <div class="hint">{loading || catalogs === null ? t("Okunuyor…") : searched || Object.values(filters).some(Boolean) ? t("Bu filtreyle maç yok.") : t("Bu katalog boş.")}</div>
       {/each}
     </div>
+    {#if more}<button class="more" disabled={loading} onclick={loadMore}>{loading ? t("Okunuyor…") : t("Daha fazla")}</button>{/if}
   {/if}
 </div>
 
@@ -169,11 +235,17 @@
   .intro p { margin: 0; font-size: 13px; line-height: 1.5; }
   .hint { color: var(--text-3); font-size: 12.5px; }
   .hint.bad { color: var(--orange, #ff9f0a); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .filters select { height: 32px; max-width: 220px; }
+  .filters .search { height: 32px; width: 220px; }
+  .more { align-self: center; height: 34px; padding: 0 18px; border-radius: 11px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; align-items: start; }
   .card { display: flex; flex-direction: column; gap: 6px; align-items: stretch; text-align: left; padding: 8px; border-radius: 14px; height: auto; }
   .card b { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .card small { color: var(--text-3); font-size: 11.5px; }
-  .pg { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: rgba(255, 255, 255, 0.05); display: grid; place-items: center; color: var(--text-3); }
+  .pg { position: relative; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; background: rgba(255, 255, 255, 0.05); display: grid; place-items: center; color: var(--text-3); }
+  .pg.land { aspect-ratio: 16 / 9; }
+  .pg.sq { aspect-ratio: 1; }
   .pg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .detail { display: flex; flex-direction: column; gap: 14px; max-width: 900px; }
   .hero { border-radius: 16px; overflow: hidden; background: rgba(255, 255, 255, 0.05) center / cover no-repeat; min-height: 180px; display: flex; }

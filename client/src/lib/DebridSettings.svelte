@@ -39,8 +39,8 @@
   /** Birden çok adres (arkadaşın "Hepsini kopyala"sı) yapıştırılabilir: satır ya da boşlukla ayrılmış. */
   const addAddon = () => act(async () => {
     const urls = [...new Set(addonDraft.split(/\s+/).map((u) => u.trim()).filter(Boolean))];
-    const have = new Set(addons.map((a) => a.url));
-    for (const u of urls) if (!have.has(u)) addons = await addonAdd(u);
+    // Listedeki adres yeniden eklenirse manifesti tazelenir (yeni katalog/filtreler).
+    for (const u of urls) addons = await addonAdd(u);
     addonDraft = "";
   });
 

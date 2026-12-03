@@ -13,6 +13,11 @@ const en: Record<string, string> = {
   "Maç seç, herkes kendi kaynağından senkron açar": "Pick a match, everyone opens it in sync from their own source",
   "Eklediğin spor kataloglarından maç seç": "Pick a match from the sports catalogs you added",
   "Ses izi": "Audio track",
+  "Tür": "Genre",
+  "Sezon": "Season",
+  "Aşama": "Stage",
+  "Maç ara…": "Search matches…",
+  "Bu filtreyle maç yok.": "No matches with this filter.",
   "Manifestinde \"sports\" tipi olan addon Spor sekmesinde de görünür.": "An addon with the \"sports\" type in its manifest also shows up in the Sport tab.",
 };
 export default en;

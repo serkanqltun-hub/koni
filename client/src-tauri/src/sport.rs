@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 
-use crate::addons::{get_json, Addon};
+use crate::addons::{get_json, Addon, Extra};
 use crate::i18n::trs;
 
 /// Spor kataloglarının tipi.
@@ -116,11 +116,41 @@ impl AudioHint {
                     && l.len() <= 16
                     && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') =>
             {
-                vec![("alang".into(), l.to_string())]
+                vec![("alang".into(), lang_aliases(&l.to_ascii_lowercase()))]
             }
             _ => Vec::new(),
         }
     }
+}
+
+/// Dosyalar dili kimi `en`, kimi `eng` diye işaretler: mpv'ye ikisi birden verilir.
+fn lang_aliases(l: &str) -> String {
+    const PAIRS: &[(&str, &[&str])] = &[
+        ("en", &["eng"]),
+        ("tr", &["tur"]),
+        ("ru", &["rus"]),
+        ("de", &["deu", "ger"]),
+        ("fr", &["fra", "fre"]),
+        ("es", &["spa"]),
+        ("it", &["ita"]),
+        ("pt", &["por"]),
+        ("nl", &["nld", "dut"]),
+        ("ar", &["ara"]),
+        ("uk", &["ukr"]),
+        ("pl", &["pol"]),
+    ];
+    for (two, three) in PAIRS {
+        if l == *two || three.contains(&l) {
+            let mut all = vec![l];
+            all.extend(
+                std::iter::once(*two)
+                    .chain(three.iter().copied())
+                    .filter(|x| *x != l),
+            );
+            return all.join(",");
+        }
+    }
+    l.to_string()
 }
 
 // ---------------------------------------------------------------- kataloglar
@@ -134,6 +164,8 @@ pub struct SportCatalog {
     pub kind: String,
     pub id: String,
     pub name: String,
+    /// Manifestteki filtreler (`genre`, `season`, `search`, `skip`…).
+    pub extra: Vec<Extra>,
 }
 
 pub fn catalogs(dir: &Path) -> Vec<SportCatalog> {
@@ -152,6 +184,7 @@ pub fn catalogs(dir: &Path) -> Vec<SportCatalog> {
                     } else {
                         c.name.trim().to_string()
                     },
+                    extra: c.extra.clone(),
                 })
                 .collect::<Vec<_>>()
         })
@@ -173,6 +206,9 @@ pub struct MatchCard {
     pub release_info: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
+    /// Stremio `posterShape`: `poster` (2:3, varsayılan), `landscape`, `square`.
+    #[serde(default)]
+    pub poster_shape: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -181,20 +217,47 @@ struct Metas {
     metas: Vec<MatchCard>,
 }
 
+/// Stremio katalog adresi: filtre varsa `…/catalog/<tip>/<id>/ad=değer&ad=değer.json`.
+/// Yalnız katalogun bildirdiği, boş olmayan filtreler eklenir.
+fn catalog_url(base: &str, c: &crate::addons::Catalog, extra: &[(String, String)]) -> String {
+    let parts: Vec<String> = c
+        .extra
+        .iter()
+        .filter_map(|e| {
+            let v = extra.iter().find(|(k, _)| *k == e.name)?.1.trim();
+            (!v.is_empty()).then(|| format!("{}={}", enc(&e.name), enc(v)))
+        })
+        .collect();
+    let tail = if parts.is_empty() {
+        String::new()
+    } else {
+        format!("/{}", parts.join("&"))
+    };
+    format!("{base}/catalog/{}/{}{tail}.json", seg(&c.kind), seg(&c.id))
+}
+
+/// `encodeURIComponent` gibi (filtre değerleri için; `:` de kodlanır).
+fn enc(s: &str) -> String {
+    seg(s).replace(':', "%3A")
+}
+
 pub async fn catalog(
     dir: &Path,
     addon: &str,
     kind: &str,
     id: &str,
+    extra: &[(String, String)],
 ) -> Result<Vec<MatchCard>, String> {
     let a = addons(dir)
         .into_iter()
         .find(|a| a.url == addon)
         .ok_or_else(|| trs("addon bulunamadı", "addon not found").to_string())?;
-    if !a.catalogs.iter().any(|c| c.kind == kind && c.id == id) {
-        return Err(trs("katalog bulunamadı", "catalog not found").into());
-    }
-    let url = format!("{}/catalog/{}/{}.json", a.base(), seg(kind), seg(id));
+    let c = a
+        .catalogs
+        .iter()
+        .find(|c| c.kind == kind && c.id == id)
+        .ok_or_else(|| trs("katalog bulunamadı", "catalog not found").to_string())?;
+    let url = catalog_url(a.base(), c, extra);
     let m: Metas = get_json(&url).await?;
     Ok(m.metas
         .into_iter()
@@ -495,7 +558,56 @@ mod tests {
             ]
         );
         assert_eq!(s[0].audio.opts(), vec![("aid".into(), "2".into())]);
-        assert_eq!(s[1].audio.opts(), vec![("alang".into(), "en".into())]);
+        assert_eq!(s[1].audio.opts(), vec![("alang".into(), "en,eng".into())]);
+    }
+
+    #[test]
+    fn audio_lang_covers_both_code_forms() {
+        let h = AudioHint {
+            audio_lang: Some("ENG".into()),
+            audio_track: None,
+        };
+        assert_eq!(h.opts(), vec![("alang".into(), "eng,en".into())]);
+        assert_eq!(lang_aliases("ger"), "ger,de,deu");
+        assert_eq!(lang_aliases("xx"), "xx");
+    }
+
+    #[test]
+    fn catalog_extras_follow_the_manifest() {
+        let c: crate::addons::Catalog = serde_json::from_str(
+            r#"{"type":"sports","id":"football-archive","name":"Football",
+                "extra":[{"name":"genre","isRequired":false,"options":["2026","Week 1"]},
+                         {"name":"search"},{"name":"skip"}]}"#,
+        )
+        .unwrap();
+        let base = "https://addon.example";
+        assert_eq!(
+            catalog_url(base, &c, &[]),
+            "https://addon.example/catalog/sports/football-archive.json"
+        );
+        let extra = [
+            ("genre".to_string(), "Week 1".to_string()),
+            ("stage".to_string(), "x".to_string()), // katalogda yok: atlanır
+            ("search".to_string(), " ".to_string()),
+            ("skip".to_string(), "100".to_string()),
+        ];
+        assert_eq!(
+            catalog_url(base, &c, &extra),
+            "https://addon.example/catalog/sports/football-archive/genre=Week%201&skip=100.json"
+        );
+    }
+
+    #[test]
+    fn sample_meta_parses() {
+        let m: MetaResp = serde_json::from_str(
+            r#"{"meta":{"id":"match-01","type":"sports","name":"A vs B","season":"2026",
+                "released":"2026-09-12T00:00:00.000Z","releaseInfo":"2026 - Week 1",
+                "chapters":[{"time":300,"title":"Kick-off"},{"time":1200,"title":"Goal"}]}}"#,
+        )
+        .unwrap();
+        let m = m.meta.unwrap();
+        assert_eq!(m.id, "match-01");
+        assert_eq!(clean_chapters(m.chapters).len(), 2);
     }
 
     #[test]
