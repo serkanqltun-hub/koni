@@ -192,9 +192,10 @@ pub fn motorsport_slug(name: &str) -> String {
             if rem <= 1 {
                 break;
             }
-            if let Some(phrase) = GP_MULTI_SPONSORS.iter().find(|p| {
-                rem > p.len() && toks[start..start + p.len()] == ***p
-            }) {
+            if let Some(phrase) = GP_MULTI_SPONSORS
+                .iter()
+                .find(|p| rem > p.len() && toks[start..start + p.len()] == ***p)
+            {
                 start += phrase.len();
                 continue;
             }
@@ -219,7 +220,10 @@ pub fn build_team_match_id(category: &str, date_ymd: &str, home: &str, away: &st
 /// Motor sporları için deterministik yarış/seans kimliği (`motorsport:2026-12-06:abu-dhabi-gp`).
 pub fn build_motorsport_id(date_ymd: &str, event_name: &str, session: Option<&str>) -> String {
     let base = format!("motorsport:{date_ymd}:{}", motorsport_slug(event_name));
-    match session.map(str::trim).filter(|s| !s.is_empty() && *s != "race") {
+    match session
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "race")
+    {
         Some(s) => format!("{base}:{s}"),
         None => base,
     }
@@ -271,13 +275,13 @@ fn parse_iso_secs(iso: &str) -> Option<i64> {
         return None;
     }
     let mut secs = days_from_civil(y, m, d) * 86_400;
-    if let Some(rest) = s.get(11..).filter(|r| r.len() >= 5 && r.as_bytes()[2] == b':') {
+    if let Some(rest) = s
+        .get(11..)
+        .filter(|r| r.len() >= 5 && r.as_bytes()[2] == b':')
+    {
         let hh: i64 = rest[0..2].parse().unwrap_or(0);
         let mm: i64 = rest[3..5].parse().unwrap_or(0);
-        let ss: i64 = rest
-            .get(6..8)
-            .and_then(|x| x.parse().ok())
-            .unwrap_or(0);
+        let ss: i64 = rest.get(6..8).and_then(|x| x.parse().ok()).unwrap_or(0);
         secs += hh * 3600 + mm * 60 + ss;
     }
     Some(secs)
@@ -421,7 +425,9 @@ impl LeagueDef {
     }
 
     fn matches_filter(&self, f: &str) -> bool {
-        f.is_empty() || f.eq_ignore_ascii_case(self.label_tr) || f.eq_ignore_ascii_case(self.label_en)
+        f.is_empty()
+            || f.eq_ignore_ascii_case(self.label_tr)
+            || f.eq_ignore_ascii_case(self.label_en)
     }
 }
 
@@ -514,7 +520,12 @@ const MOTORSPORT_LEAGUES: &[LeagueDef] = &[
     },
 ];
 
-fn builtin_catalog_def(id: &str, tr_name: &'static str, en_name: &'static str, leagues: &[LeagueDef]) -> SportCatalog {
+fn builtin_catalog_def(
+    id: &str,
+    tr_name: &'static str,
+    en_name: &'static str,
+    leagues: &[LeagueDef],
+) -> SportCatalog {
     let windows = if is_en() {
         vec!["Current".into(), "Results".into(), "Upcoming".into()]
     } else {
@@ -550,7 +561,12 @@ pub fn catalogs(dir: &Path) -> Vec<SportCatalog> {
     let mut out = vec![
         builtin_catalog_def("football", "Futbol", "Football", FOOTBALL_LEAGUES),
         builtin_catalog_def("basketball", "Basketbol", "Basketball", BASKETBALL_LEAGUES),
-        builtin_catalog_def("motorsport", "Motor Sporları", "Motorsports", MOTORSPORT_LEAGUES),
+        builtin_catalog_def(
+            "motorsport",
+            "Motor Sporları",
+            "Motorsports",
+            MOTORSPORT_LEAGUES,
+        ),
     ];
     out.extend(addons(dir).into_iter().flat_map(|a| {
         a.catalogs
@@ -848,7 +864,10 @@ fn session_code_and_label(abbr: &str, text: &str) -> (&'static str, &'static str
     if a == "race" || t.contains("race") {
         ("race", trs("Yarış", "Race"))
     } else if a.contains("sprint") && (a.contains("qual") || a.contains("shoot") || a == "sq") {
-        ("sprint-qualifying", trs("Sprint Sıralama", "Sprint Qualifying"))
+        (
+            "sprint-qualifying",
+            trs("Sprint Sıralama", "Sprint Qualifying"),
+        )
     } else if a == "sprint" || t == "sprint" {
         ("sprint", "Sprint")
     } else if a.starts_with("qual") || t.contains("qualifying") {
@@ -1046,8 +1065,11 @@ fn parse_espn_motorsport_events(sb: EspnScoreboard, league_label: &str) -> Vec<M
                 }
             }
         }
-        let (status, status_text) =
-            map_espn_status(race_comp.and_then(|c| c.status.as_ref()).or(ev.status.as_ref()));
+        let (status, status_text) = map_espn_status(
+            race_comp
+                .and_then(|c| c.status.as_ref())
+                .or(ev.status.as_ref()),
+        );
         let venue = ev.circuit.as_ref().and_then(|c| {
             let mut parts = Vec::new();
             if !c.full_name.trim().is_empty() {
@@ -1379,7 +1401,9 @@ async fn fetch_category_cards(
             }
             LeagueSource::Espn(_, _) => {
                 let mut yms = vec![(year, month)];
-                if win == WindowMode::Results || has_search || (win == WindowMode::Current && day <= 8)
+                if win == WindowMode::Results
+                    || has_search
+                    || (win == WindowMode::Current && day <= 8)
                 {
                     let prev = shift_ym(year, month, -1);
                     if !yms.contains(&prev) {
@@ -1790,11 +1814,7 @@ pub async fn streams(list: &[Addon], kind: &str, id: &str) -> StreamList {
 }
 
 /// Künye ve kaynakları paralel çekip kısa süreli önbelleğe yazar (`sport_open` yeniden sormasın).
-pub async fn fetch_match(
-    list: &[Addon],
-    kind: &str,
-    id: &str,
-) -> (Option<MatchMeta>, StreamList) {
+pub async fn fetch_match(list: &[Addon], kind: &str, id: &str) -> (Option<MatchMeta>, StreamList) {
     let sig = addon_sig(list);
     let key = format!("{kind}|{id}");
     if let Some((at, old_sig, m, s)) = MATCH_CACHE.lock().unwrap().get(&key) {
@@ -1939,7 +1959,12 @@ mod tests {
     #[test]
     fn deterministic_match_ids() {
         assert_eq!(
-            build_team_match_id("football", "2026-12-04", "Galatasaray SK", "Çaykur Rizespor"),
+            build_team_match_id(
+                "football",
+                "2026-12-04",
+                "Galatasaray SK",
+                "Çaykur Rizespor"
+            ),
             "football:2026-12-04:galatasaray-caykur-rizespor"
         );
         assert_eq!(
@@ -1947,7 +1972,12 @@ mod tests {
             "football:2026-12-04:bayern-munich-paderborn"
         );
         assert_eq!(
-            build_team_match_id("basketball", "2026-12-04", "Fenerbahçe Beko", "FC Barcelona"),
+            build_team_match_id(
+                "basketball",
+                "2026-12-04",
+                "Fenerbahçe Beko",
+                "FC Barcelona"
+            ),
             "basketball:2026-12-04:fenerbahce-beko-barcelona"
         );
         assert_eq!(
@@ -1959,7 +1989,11 @@ mod tests {
             "motorsport:2026-03-08:australian-gp"
         );
         assert_eq!(
-            build_motorsport_id("2026-11-29", "Qatar Airways Qatar Grand Prix", Some("qualifying")),
+            build_motorsport_id(
+                "2026-11-29",
+                "Qatar Airways Qatar Grand Prix",
+                Some("qualifying")
+            ),
             "motorsport:2026-11-29:qatar-gp:qualifying"
         );
         assert_eq!(
@@ -1975,10 +2009,7 @@ mod tests {
         let d = days_from_civil(2026, 12, 3);
         assert_eq!(civil_from_days(d), (2026, 12, 3));
         assert_eq!(civil_from_days(days_from_civil(2024, 2, 29)), (2024, 2, 29));
-        assert_eq!(
-            parse_iso_secs("1970-01-01T01:02:03Z"),
-            Some(3600 + 120 + 3)
-        );
+        assert_eq!(parse_iso_secs("1970-01-01T01:02:03Z"), Some(3600 + 120 + 3));
     }
 
     #[test]
