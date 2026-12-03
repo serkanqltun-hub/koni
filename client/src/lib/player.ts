@@ -515,13 +515,16 @@ export const catalogEpisodes = (id: string) => invoke<Episode[]>("catalog_episod
 /** `hash` yoksa kaynak addon'un kendi hesabıyla çözülmüştür: odada paylaşılamaz. */
 export interface Source { addon: string; name: string; title: string; hash: string | null; url?: string | null; idx: number | null; file: string }
 // ---------------------------------------------------------------- Spor (`sports` tipli addon katalogları)
-export interface SportCatalog { addon: string; addonName: string; kind: string; id: string; name: string }
-export interface MatchCard { id: string; type: string; name: string; poster?: string | null; releaseInfo?: string | null; description?: string | null }
+export interface CatalogExtra { name: string; options?: string[]; isRequired: boolean }
+export interface SportCatalog { addon: string; addonName: string; kind: string; id: string; name: string; extra: CatalogExtra[] }
+export interface MatchCard { id: string; type: string; name: string; poster?: string | null; releaseInfo?: string | null; description?: string | null; posterShape?: string | null }
 export interface Chapter { time: number; title: string }
 export interface MatchMeta { id: string; name: string; poster?: string | null; background?: string | null; description?: string | null; releaseInfo?: string | null; chapters: Chapter[] }
 export interface SportStream { addon: string; name: string; title: string; url: string; chapters: Chapter[] }
 export const sportCatalogs = () => invoke<SportCatalog[]>("sport_catalogs");
-export const sportCatalog = (c: SportCatalog) => invoke<MatchCard[]>("sport_catalog", { addon: c.addon, kind: c.kind, id: c.id });
+/** `extra`: katalog filtreleri (`genre`, `season`, `search`, `skip`…), manifestte olmayanlar atlanır. */
+export const sportCatalog = (c: SportCatalog, extra: [string, string][] = []) =>
+  invoke<MatchCard[]>("sport_catalog", { addon: c.addon, kind: c.kind, id: c.id, extra });
 export const sportMatch = (kind: string, id: string) =>
   invoke<{ meta: MatchMeta | null; streams: SportStream[]; errors: string[] }>("sport_match", { kind, id });
 /** Odadaysa odaya yalnız maç kimliği gider; herkes kendi addon'undan açar. */

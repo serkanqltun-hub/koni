@@ -1893,8 +1893,10 @@ pub async fn sport_catalog(
     addon: String,
     kind: String,
     id: String,
+    extra: Option<Vec<(String, String)>>,
 ) -> CmdResult<Vec<crate::sport::MatchCard>> {
-    crate::sport::catalog(&addons_dir(&app)?, &addon, &kind, &id).await
+    let extra = extra.unwrap_or_default();
+    crate::sport::catalog(&addons_dir(&app)?, &addon, &kind, &id, &extra).await
 }
 
 #[derive(serde::Serialize)]
