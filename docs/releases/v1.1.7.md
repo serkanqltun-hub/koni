@@ -1,0 +1,25 @@
+# KONİ 1.1.7
+
+**Windows 10/11 x64** ve **macOS 11+ (Apple Silicon: M1 ve sonrası)**. Kurulu KONİ kendiliğinden güncellenir.
+
+**İndir**: https://github.com/Savas07/koni-releases/releases/latest
+
+Spor bölümü artık eklenti eklemeden de fikstür ve skor gösteriyor; maçlar herkes için aynı kimlikle eşleşiyor.
+
+**Yenilik**
+- **Hazır fikstür**: Spor bölümünde futbol, basketbol ve motor sporları fikstürü ile canlı skorlar herkese açık fikstür beslemelerinden gelir. Kartlarda takımlar, logolar, durum (canlı, bitti), saat ve skor görünür; maç, takım ya da yarış aranabilir.
+- **Ortak maç kimliği**: Her maça tarih ve takımlardan (motor sporlarında yarış ve seanstan) türeyen sabit bir kimlik verilir. Odada herkes aynı kimliği görür, ayrıca katalog paylaşmaya gerek kalmaz.
+- **Otomatik eşleştirme**: Maç açılınca bu kimlik kendi eklediğin spor eklentilerine sorulur; doğrudan akışlar kaliteye göre sıralanır ve en iyisi seçilir.
+- **Kurulum ekranı**: Spor eklentisi yoksa bölüm içinden eklenti sayfası açılır. Odada spor eklentisi olmayan üye hata yerine "kaynak yok" uyarısı görür.
+
+**Sunucu**: Değişiklik yok; odada maç eşitlemesi **p0.29** ister, geri kalanı **p0.28** ile çalışır.
+
+**Bilinen küçük eksikler**
+- Videonun içine gömülü (MKV) altyazılar TV'ye aktarılmıyor.
+- Ücretsiz & klasik rafından açılan filmde oynatıcı başlığı dosya adını gösteriyor.
+- "Yeni bölüm çıktı" için masaüstü bildirimi yok.
+- Mac gerçek cihazda denenmedi.
+
+---
+
+**English (short)**: KONİ 1.1.7 adds built-in football, basketball and motorsport fixtures and live scores from public fixture feeds to the **Sport** section, a deterministic match ID per game (date plus teams, or event plus session) so a room shares one ID, automatic matching of that ID against your own sports addons with quality-sorted direct streams, and an in-tab setup view. No server change (room match sync still needs **p0.29**).
