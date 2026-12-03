@@ -537,3 +537,24 @@ func TestEmptyRoomRejoin(t *testing.T) {
 		t.Fatalf("empty room should be paused, got %s", b.Snap.State.Mode)
 	}
 }
+
+func TestMatchMediaCarriesOnlyTheMatchID(t *testing.T) {
+	_, a, b := pair(t)
+	for _, bad := range []Media{
+		{Kind: "match", Src: "a b", File: "sports"},
+		{Kind: "match", Src: "../x", File: "sports"},
+		{Kind: "match", Src: strings.Repeat("x", 201), File: "sports"},
+		{Kind: "match", Src: "ucl-1617-qf2-rma-bay"},
+		{Kind: "match", Src: "ucl-1617-qf2-rma-bay", File: "Sports"},
+	} {
+		if _, ok := cleanMedia(&bad); ok {
+			t.Fatalf("%+v must be rejected", bad)
+		}
+	}
+	a.Handle(Inbound{T: "cmd", Cid: "m", Op: "media", Media: &Media{Kind: "match", Src: "ucl-1617-qf2-rma-bay",
+		File: "sports", Title: "Real Madrid - Bayern", Referer: "https://site.example/"}})
+	md := next(t, b, "state")["media"].(map[string]any)
+	if md["kind"] != "match" || md["src"] != "ucl-1617-qf2-rma-bay" || md["file"] != "sports" || md["referer"] != nil {
+		t.Fatalf("%v", md)
+	}
+}

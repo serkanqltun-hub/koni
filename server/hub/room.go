@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/serkanqltun-hub/koni/server/discover"
@@ -1089,6 +1090,16 @@ func cleanMedia(in *Media) (*Media, bool) {
 			v := *in.Idx // optional: an invalid index is dropped, not refused
 			idx = &v
 		}
+	case "match":
+		// Spor (p0.29): Src is the catalog's match id, File its catalog type; every
+		// member opens the match from their own addons, only the clock is shared.
+		if !matchID(src) {
+			return nil, false
+		}
+		file = strings.TrimSpace(in.File)
+		if !catalogType(file) {
+			return nil, false
+		}
 	default:
 		return nil, false
 	}
@@ -1104,6 +1115,33 @@ func cleanMedia(in *Media) (*Media, bool) {
 		dur = 0
 	}
 	return &Media{Kind: in.Kind, Src: src, Title: title, Duration: dur, Referer: referer, Subs: cleanSubs(in.Subs, referer), File: file, Idx: idx}, true
+}
+
+// matchID reports whether s is a catalog match id: at most 200 bytes, no spaces,
+// control characters or path/query separators (the client puts it in addon URLs).
+func matchID(s string) bool {
+	if s == "" || len(s) > 200 {
+		return false
+	}
+	for _, c := range s {
+		if unicode.IsSpace(c) || unicode.IsControl(c) || strings.ContainsRune(`/\?#`, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// catalogType reports whether s is a short lowercase catalog type ("sports").
+func catalogType(s string) bool {
+	if s == "" || len(s) > 32 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // infoHash reports whether s is a hex BitTorrent v1 info hash.

@@ -15,7 +15,7 @@
     updateCheck, updateInstall, syncClose, playerAddSubtitleText, syncFun, mediaWaveform, mediaPrefetch, isSuperseded, queueAdd, mediaList, bugReport,
     type SyncStatus, type ServerMsg, type Member, type MediaEvent, type ListEntry, type LinkEvent, type DlStatus, type Policy,
     type SnifferEvent, type UpdateInfo, type FunMsg, type Movie, syncSetView, type RoomView, syncBreak, syncReady, syncPlay,
-    debridOpen, watchReport, type Source, playerMusicView, playerPlay, playerCover, posterImg, relayOn, setRelay, setLangPrefs, langMode, subSize, lobbyRemoteState,
+    debridOpen, watchReport, type Source, sportOpen, sportChapters, type Chapter, playerMusicView, playerPlay, playerCover, posterImg, relayOn, setRelay, setLangPrefs, langMode, subSize, lobbyRemoteState,
   } from "./lib/player";
   import BrowseView from "./lib/BrowseView.svelte";
   import RateCard from "./lib/RateCard.svelte";
@@ -38,6 +38,7 @@
   import { brk, breakVisible, onBreak, resetBreak } from "./lib/break.svelte";
   import { refOf, setResumeServer, type ResumeEntry, type ResumeMedia } from "./lib/resume";
   import Icon from "./lib/Icon.svelte";
+  import SportPane from "./lib/SportPane.svelte";
   import NightView from "./lib/NightView.svelte";
   import CinemaLobby from "./lib/CinemaLobby.svelte";
   import SoloNight from "./lib/SoloNight.svelte";
@@ -187,7 +188,7 @@
   function applyView(v: RoomView) {
     const was = roomView;
     roomView = v;
-    if (v !== "watch") { nightOpen = false; fdOpen = false; }
+    if (v !== "watch") { nightOpen = false; fdOpen = false; spOpen = false; }
     else if (nightAfterView) { nightAfterView = false; queueMicrotask(openNight); }
     // Kuyruk çekmecesi Müzik'te Lounge, Keşfet/Sinema'da video sırası: sahne türü değişince kapanır.
     if (drawer && allowed(drawer, v) && (drawer !== "queue" || (was === "listen") === (v === "listen"))) return;
@@ -195,6 +196,8 @@
   }
   /** Sinema içinde Film & Dizi (mpv gizli; açılan kaynak ya da yeni oda medyası kapatır). */
   let fdOpen = $state(false);
+  /** Sinema içinde Spor (`sports` tipli addon katalogları; mpv gizli). */
+  let spOpen = $state(false);
   let fdQuery = $state("");
   /** Profildeki listeden "İzle" ile açılan başlık (TitlesPane kendiliğinden açar ve kaynak arar). */
   let watchReq = $state<{ ref: string; kind: "movie" | "series"; title: string; year?: number; poster?: string; prefer?: Prefer; detailOnly?: boolean; season?: number; episode?: number } | null>(null);
@@ -529,7 +532,7 @@
   // Tam ekranda mola sahnesi çizilemez: moladan önce tam ekrandan çık.
   $effect(() => { if (breakOn && fullscreen) untrack(() => setFs(false)); });
   /** Sinema sahnesini arayüz çiziyor (lobi, Film & Dizi, film bitti): mpv ve alt şerit gizli. */
-  const sceneOwned = $derived(roomView === "watch" && (breakOn || fdOpen || lobbyOn || endOn));
+  const sceneOwned = $derived(roomView === "watch" && (breakOn || fdOpen || spOpen || lobbyOn || endOn));
   // Yeni medya gelince lobi/bitti kapanır.
   let sceneSrc = "";
   $effect(() => {
@@ -537,8 +540,8 @@
     if (k === sceneSrc) return;
     sceneSrc = k;
     lobbyOpen = false;
-    lobbyOpen = false;
     fdOpen = false;
+    spOpen = false;
     fun.subs = { lang: "", busy: false, items: [], error: "" };
   });
   /** Bu medyadaki mola sayısı (film bitti ekranı). */
@@ -1093,6 +1096,46 @@
     }
   }
 
+  /** Spor: odadaysa yalnız maç kimliği gider, herkes kendi addon'undan açar. */
+  async function openMatch(kind: string, id: string, title: string, url?: string) {
+    if (opening) return;
+    opening = true;
+    if (roomMedia?.status === "error") roomMedia = null;
+    note("Bağlantı hazırlanıyor…");
+    try {
+      const got = await sportOpen(kind, id, title, url);
+      lobbyOpen = false;
+      spOpen = false;
+      if (!room) {
+        soloMedia = { src: id, kind: "match", title: got, file: kind };
+        soloTitle = got;
+        note("Açıldı: {title}", { title: got });
+      } else note("Odaya açıldı: {title}", { title: got });
+    } catch (e) {
+      add(String(e), true, () => tx(String(e)));
+    } finally {
+      opening = false;
+    }
+  }
+  /** Açık maçın önemli anları (seekbar işaretleri). */
+  let marks = $state<{ src: string; list: Chapter[] }>({ src: "", list: [] });
+  $effect(() => {
+    const m = nowMedia;
+    if (m?.kind !== "match" || marks.src === m.src) return;
+    const src = m.src;
+    sportChapters(src).then((list) => { if (nowMedia?.src === src) marks = { src, list }; }, () => {});
+  });
+  const nowMarks = $derived(nowMedia?.kind === "match" && marks.src === nowMedia.src ? marks.list : []);
+  /** Maçta ses izleri alt şeritte tek tıkla değişir (arşiv yayınlarında yerel dil / İngilizce / stadyum). */
+  const matchOn = $derived(roomView === "watch" && nowMedia?.kind === "match" && st?.duration != null);
+  $effect(() => {
+    if (!matchOn) return;
+    loadTracks();
+    const id = setInterval(loadTracks, 3000);
+    return () => clearInterval(id);
+  });
+  const matchAudio = $derived(matchOn ? (tracks?.audio ?? []).filter((a) => a.key !== "no") : []);
+
   /** Film & Dizi kaynağı: odadaysa torrent odaya gider, herkes kendi Real-Debrid'iyle çözer. */
   async function openDebrid(s: Source, title: string, alts: Source[] = []) {
     if (opening) return;
@@ -1177,6 +1220,7 @@
   function closeVideo() {
     lobbyOpen = false;
     fdOpen = false;
+    spOpen = false;
     opening = false;
     if (!room) {
       if (soloMedia) note("Video kapatıldı: {title}", { title: soloMedia.title || soloMedia.src });
@@ -1221,6 +1265,7 @@
   function resumeHere(r: ResumeEntry) {
     if (r.kind === "ref") return watchRef(r);
     if (r.kind === "file") return note("Dosyayı pencereye bırak: {title}", { title: r.title }, true);
+    if (r.kind === "match") return openMatch(r.file ?? "sports", r.src, r.title);
     if (r.kind === "debrid") return openDebrid({ addon: "", name: "", title: "", hash: r.src, file: r.file ?? "", idx: r.idx ?? null }, r.title);
     open(r.src);
   }
@@ -1402,6 +1447,7 @@
     } else if (e.key === "Escape") {
       if (drawer && !fullscreen) drawer = null;
       else if (fdOpen && !typing(e)) fdOpen = false;
+      else if (spOpen && !typing(e)) spOpen = false;
       else setFs(false);
     } else if ((e.key === "f" || e.key === "F") && !typing(e) && !e.ctrlKey && !e.altKey && (view === "room" || view === "solo") && roomView === "watch") {
       setFs(!fullscreen);
@@ -1460,6 +1506,7 @@
         updating = total ? Math.round((done * 100) / total) : 0;
       }),
       listen<MediaEvent | null>("sync://media", (e) => onMedia(e.payload)),
+      listen<{ src: string; chapters: Chapter[] }>("sport://chapters", (e) => (marks = { src: e.payload.src, list: e.payload.chapters })),
       listen<FunMsg>("sync://fun", (e) => onFunMsg(e.payload)),
       listen<number>("sync://countdown", (e) => (countdown = e.payload)),
       listen<LinkEvent>("sync://link", (e) => {
@@ -1552,7 +1599,7 @@
     const mode = sync?.roomMode ?? "";
     return { tone: mode === "playing" || mode === "countdown" ? "live" : mode === "hold" ? "warn" : "", text: t(MODE[mode] ?? "Bağlı"), sub: "" };
   });
-  const KIND: Record<MediaEvent["kind"], string> = { url: "Akış", file: "Dosya", download: "İndirme", debrid: "Bağlantı", page: "Tarayıcıda" };
+  const KIND: Record<MediaEvent["kind"], string> = { url: "Akış", file: "Dosya", download: "İndirme", debrid: "Bağlantı", page: "Tarayıcıda", match: "Spor" };
   /** Birlikte izleyenler: bağlı, ayrı izlemiyor, tamponu dolu, sapması yarım saniyeden az. */
   const together = $derived(Object.values(members).filter((m) =>
     !m.away && !m.detached && (m.bufferPct == null || m.bufferPct >= 100) &&
@@ -1804,6 +1851,10 @@
         <BreakStage state={brk.cur} names={Object.fromEntries(Object.values(members).map((m) => [m.id, m.name]))} me={sync?.me ?? null}
           {countdown} canStart={canPlayback} onReady={() => run("Hazırım", syncReady(), true)} onStart={() => run("Oynat", syncPlay(), true)} />
       </div>
+    {:else if spOpen}
+      <div class="stage" in:fade={{ duration: 200 }}>
+        <SportPane inRoom={room !== null} onPlay={openMatch} onExit={() => (spOpen = false)} onError={(m) => add(m, true, () => tx(m))} />
+      </div>
     {:else if fdOpen}
       <div class="stage" in:fade={{ duration: 200 }}>
         <TitlesPane withSearch inRoom={room !== null} initial={fdQuery} watch={watchReq} onPlay={openDebrid} onExit={() => { fdOpen = false; watchReq = null; }} onError={(m) => add(m, true)} onCall={recCall} />
@@ -1815,7 +1866,7 @@
         <CinemaLobby bind:value={src} busy={opening} {hue}
           people={room ? Object.values(members).map((m) => ({ id: m.id, name: m.name })) : []} room={room?.name ?? null}
           error={roomMedia?.status === "error" ? (roomMedia.error ? tx(roomMedia.error) : roomMedia.title ?? roomMedia.src) : null}
-          onOpen={(t) => open(t)} onTitles={openTitles}
+          onOpen={(t) => open(t)} onTitles={openTitles} onSport={() => { drawer = null; spOpen = true; }}
           onNight={fullscreen ? null : room ? openNight : () => (soloNightOpen = true)}
           onDownload={room ? (u) => run("Herkes İndirsin", syncDownload(u), true) : (u) => run("İndirme başladı; lobideki Çevrimdışı rafında görünür", startOffline(u))}
           onResume={resumeHere}
@@ -2266,6 +2317,12 @@
             {#each together.slice(0, 5) as m (m.id)}<span class="av" style="--h:{hue(m.name)}">{initial(m.name)}</span>{/each}
           </span>
         {/if}
+        {#if st?.duration}
+          {#each nowMarks.filter((c) => c.time <= st!.duration!) as c (c.time)}
+            <!-- Maçın önemli anı (meta/stream `chapters`): tıklayınca oraya gider. -->
+            <button class="mark" style="left:{(c.time / st.duration) * 100}%" title="{fmt(c.time)} · {c.title}" aria-label={c.title} onclick={() => seekTo(c.time)}></button>
+          {/each}
+        {/if}
         <input class="seek" type="range" min="0" max={st?.duration ?? 0} step="0.1" value={pos} style="--p:{seekPct}%;--b:{bufPct}%"
           oninput={(e) => { seeking = true; seekVal = +e.currentTarget.value; }}
           onchange={(e) => { seekTo(+e.currentTarget.value); seeking = false; }} />
@@ -2294,6 +2351,13 @@
         <button class="chip2 info" class:sync={together.length === total} title={t("Odadakilerden kaçı birlikte izliyor")} onclick={() => (drawer = "people")}>
           <Icon name={together.length === total ? "check" : "sync"} size={14} />{t("Senkron {n}/{total}", { n: together.length, total })}
         </button>
+      {/if}
+      {#if matchAudio.length > 1}
+        <span class="aud" role="group" aria-label={t("Ses izi")}>
+          {#each matchAudio as a (a.key)}
+            <button class:on={a.selected} title={a.label} onclick={() => pickTrack("audio", a.key, a.label)}>{a.label}</button>
+          {/each}
+        </span>
       {/if}
       {#if roomView === "watch" && st?.duration}
         <button class="chip2 info" class:on={drawer === "tracks"} title={t("Altyazı · ses · kalite")} onclick={() => toggle("tracks")}>
@@ -2704,6 +2768,15 @@
   .mute:hover { color: var(--text); }
   .seekwrap { flex: 1; min-width: 60px; position: relative; display: flex; align-items: center; }
   .seek { flex: 1; min-width: 0; position: relative; }
+  .seekwrap .mark {
+    position: absolute; top: 50%; z-index: 2; width: 4px; height: 14px; padding: 0; margin: -7px 0 0 -2px; min-width: 0;
+    border: 0; border-radius: 2px; background: var(--orange, #ff9f0a); box-shadow: 0 0 6px rgba(255, 159, 10, 0.6); cursor: pointer;
+  }
+  .seekwrap .mark:hover { transform: scaleY(1.3); }
+  .aud { display: inline-flex; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-2); }
+  .aud button { height: 30px; padding: 0 10px; border: 0; border-radius: 0; font-size: 12px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; color: var(--text-2); }
+  .aud button + button { border-left: 1px solid var(--line-2); }
+  .aud button.on { background: rgba(255, 159, 10, 0.2); color: var(--text); }
   .wave { position: absolute; left: 0; right: 0; top: 50%; height: 26px; width: 100%; transform: translateY(-50%); pointer-events: none; }
   .wave rect { fill: rgba(255, 255, 255, 0.22); }
   .wave rect.played { fill: rgba(255, 255, 255, 0.6); }

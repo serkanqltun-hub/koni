@@ -123,6 +123,11 @@
     "allow-catalog-popular",
     "allow-addon-streams",
     "allow-debrid-open",
+    "allow-sport-catalogs",
+    "allow-sport-catalog",
+    "allow-sport-match",
+    "allow-sport-open",
+    "allow-sport-chapters",
     "allow-debrid-check",
     "allow-set-lang"
   ]

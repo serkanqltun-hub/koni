@@ -1,6 +1,6 @@
 # KONİ — WebSocket Protokolü (Faz 0)
 
-> Sürüm: **p0.28** (taslak) · Kaynak: [design/sync.md §4](design/sync.md), hesaplar [design/accounts.md §5.1](design/accounts.md), keşif [design/discovery.md §7](design/discovery.md)
+> Sürüm: **p0.29** (taslak) · Kaynak: [design/sync.md §4](design/sync.md), hesaplar [design/accounts.md §5.1](design/accounts.md), keşif [design/discovery.md §7](design/discovery.md)
 > Kapsam: hesap (davet kodu + kullanıcı adı + argon2id şifre, oturum belirteci), oda oluştur/katıl, play/pause/seek, oda medyası (`media`), HOLD/countdown, Host Only + yardımcı host, ping/saat senkronu, yeniden bağlanma (`resume`), kronik stall → "olmadan devam et" / DETACHED, "Herkes İndirsin" bariyeri.
 > Henüz yok: admin araçları.
 >
@@ -28,6 +28,7 @@
 > p0.26: "Ne izlesem?" ve "Göz at". Tek seferlik `solo_night` / `solo_night_pick` (§3.0k, odasız deste: görülenler ve süre bütçesini aşanlar gelmez) ve `browse` (§3.0l, filtreli 30'luk sayfa). `night_start` için `pool: "lists"` (§3.9a, havuz odadakilerin İzleyeceklerim listelerinden dolar; `night` mesajında `source`). Yalnızca ekleme; p0.25 sunucusu yeni tiplere `error` (`not_joined`) döner, `pool`'u yok sayar.
 > p0.27: dizi takibi, intro işareti, öneriler. Tek seferlik `upcoming` (§3.0m, izlenen dizilerin sıradaki bölümü + izlenmemiş sayısı + `team`: odada birlikte izlenen dizide ekibin son bölümü), `skip` (§3.0n, sunucudaki herkesin paylaştığı intro/özet işareti, son yazan kazanır) ve `recs` (§3.0o, öneri rafları). Odada `series:tt…:s:e` bölümü %80'i geçince odadaki hesapların ekip kaydı güncellenir. Yalnızca ekleme; p0.26 sunucusu yeni tiplere `error` (`not_joined`) döner.
 > p0.28: mola, film gecesi, oda geçmişi, aylık özet. Oda içinde `cmd` `break` / `ready` (§3.3) → `break` mesajı (§4.19), son kişi hazır olunca "Hazır mısınız?" geri sayımı; oda `history` mesajı (§4.20, son 20 medya, kim açtı, kalınan yer); `snapshot.break` ve `snapshot.history`. Tek seferlik `event` (§3.0p, film gecesi planla / katılıyorum / iptal) ve `presence.events` (§3.0e); saatinde sunucu odayı açar. Tek seferlik `recap` (§3.0q, aylık özet). `lists` için `kind: "video"` (§3.0g). `denied.reason=no_break`, `error.code=too_many_events`. Yalnızca ekleme; p0.27 sunucusu `break`/`ready`'ye `denied` (`bad_op`), `event`/`recap`'e `error` (`not_joined`) döner.
+> p0.29: Spor. `media.kind=match` (§3.3): `src` spor katalogundaki maç kimliği, `file` katalog tipi (`sports`); herkes maçı kendi addon'undan açar, oda yalnız zamanı paylaşır. Kişisel kaynaklı olduğundan açamayan üyeler `debrid`'deki gibi yalnız kendileri ayrılır. Yalnızca ekleme; p0.28 sunucusu `match`'e `denied` (`bad_media`) döner.
 >
 > p0.13: oda modu: `cmd` `set_view` (§3.3), `view` mesajı (§4.17), `snapshot.view` (§4.1). Yalnızca ekleme; p0.12 sunucusu `set_view`'a `denied` (`bad_op`) döner, istemci `view` yoksa Sinema varsayar.
 >
@@ -396,6 +397,7 @@ Cevap `{ "t": "remote", "protocol": "p0.24", "name": "Ad#1234" }`. Sonra telefon
 - `kind: "file"`: `src` yalnızca dosya adıdır (`/` veya `\` içeremez, yerel yol sunucuya gitmez). Her üye kendi kopyasını açar.
 - `kind: "download"` ("Herkes İndirsin"): `src` http(s) adresi; her üye sayfayı kendi diskine indirir (§3.8). Sunucu yeni bir görev açar ve `media.task` kimliğini (`d1`, `d2`, …) **kendisi** atar (istemcinin gönderdiği yok sayılır). Aynı adres yeniden gönderilirse yeni görev açılır.
 - `kind: "debrid"` (p0.15, Real-Debrid): `src` torrentin infoHash'i (40 hex; sunucu küçük harfe çevirir). `file` (ops.) torrent içindeki dosyanın adı; sunucu yalnızca son yol parçasını tutar, 255 karakteri aşarsa düşürür. `idx` (ops.) Stremio `fileIdx`'i (0 tabanlı, 0–100000; dışındaysa düşürülür). Her üye torrenti **kendi** Real-Debrid hesabıyla çözer; anahtar ve addon adresleri sunucuya gitmez. `file`/`idx` başka türlerde yok sayılır.
+- `kind: "match"` (p0.29, Spor): `src` katalogdaki maç kimliği (ör. `ucl-1617-qf2-rma-bay`; 1–200 bayt, boşluk, kontrol karakteri, `/`, `\`, `?`, `#` içeremez). `file` katalog tipi (zorunlu; 1–32 karakter, `a-z0-9_-`, ör. `sports`). Video adresi odaya gitmez: her üye maçı kendi eklediği addon'ların `/stream/<file>/<src>.json` ucundan çözer, farklı kaynak ya da çözünürlükte açsa da oda konumu ortaktır. Akışı açamayan üye yalnız kendisi ayrılır (`track_end failed`, `debrid` gibi).
 - `title` (ops., en fazla 200 karakter; boşsa `src`), `duration` (ops., saniye). `src` en fazla 2048 bayt.
 - Geçersiz nesne → `denied` (`bad_media`).
 

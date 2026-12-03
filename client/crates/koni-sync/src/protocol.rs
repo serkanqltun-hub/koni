@@ -294,6 +294,7 @@ pub struct Media {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subs: Vec<SubFile>,
     /// `debrid` (p0.15): torrentteki dosyanın adı (ipucu, yol değil).
+    /// `match` (p0.29): katalog tipi.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub file: String,
     /// `debrid` (p0.15): Stremio `fileIdx` (torrentteki 0 tabanlı sıra).
@@ -340,6 +341,9 @@ pub enum MediaKind {
     /// Tarayıcıda senkron (p0.20): `src` web sayfası; herkes Keşfet'te açar, sitenin
     /// kendi `<video>`'su oda saatine uyar.
     Page,
+    /// Spor (p0.29): `src` katalogdaki maç kimliği, `file` katalog tipi (`sports`); herkes
+    /// maçı kendi addon'undan açar, oda yalnız zamanı paylaşır.
+    Match,
 }
 
 fn is_zero(v: &f64) -> bool {

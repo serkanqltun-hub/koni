@@ -12,7 +12,8 @@ import roomHistory from "./roomHistory";
 import brk from "./break";
 import movieNight from "./movieNight";
 import recap from "./recap";
+import sport from "./sport";
 import { PATTERNS } from "./patterns";
 
-export const EN: Record<string, string> = { ...misc, ...panels, ...views, ...home, ...night, ...solo, ...app, ...rust, ...skip, ...roomHistory, ...brk, ...movieNight, ...recap };
+export const EN: Record<string, string> = { ...misc, ...panels, ...views, ...home, ...night, ...solo, ...app, ...rust, ...skip, ...roomHistory, ...brk, ...movieNight, ...recap, ...sport };
 export { PATTERNS };
