@@ -815,8 +815,20 @@ struct EspnTeam {
     name: String,
     #[serde(default)]
     logo: String,
+    /// Takım takvimi (`/teams/<id>/schedule`) yanıtında `logo` yerine `logos` gelir.
+    #[serde(default)]
+    logos: Vec<EspnLogo>,
     #[serde(default)]
     color: Option<String>,
+}
+
+impl EspnTeam {
+    fn crest(&self) -> Option<String> {
+        std::iter::once(self.logo.as_str())
+            .chain(self.logos.iter().map(|l| l.href.as_str()))
+            .find(|h| h.starts_with("https://"))
+            .map(str::to_string)
+    }
 }
 
 #[derive(Deserialize)]
@@ -995,10 +1007,8 @@ fn parse_espn_team_events(
             stage,
             home_team: Some(home_name),
             away_team: Some(away_name),
-            home_logo: (!ht.logo.is_empty() && ht.logo.starts_with("https://"))
-                .then(|| ht.logo.clone()),
-            away_logo: (!at.logo.is_empty() && at.logo.starts_with("https://"))
-                .then(|| at.logo.clone()),
+            home_logo: ht.crest(),
+            away_logo: at.crest(),
             home_color: clean_hex_color(ht.color.as_deref()),
             away_color: clean_hex_color(at.color.as_deref()),
             score,
@@ -1309,12 +1319,25 @@ fn parse_euroleague_games(resp: EuroLeagueResp, league_label: &str) -> Vec<Match
     out
 }
 
+fn feed_url(src: LeagueSource, period: &str) -> String {
+    match src {
+        LeagueSource::Espn(sport, slug) => {
+            // Varsayılan sayfa 100 maç; bir yıllık sezon isteği için üst sınır yükseltilir.
+            format!("{ESPN_BASE}/{sport}/{slug}/scoreboard?dates={period}&limit=1000")
+        }
+        LeagueSource::EuroLeague(comp) => {
+            format!("{EUROLEAGUE_BASE}/competitions/{comp}/seasons/{comp}{period}/games?limit=500")
+        }
+    }
+}
+
+/// ESPN scoreboard / takım takvimi ya da EuroLeague fikstürü; 10 dk önbellekli.
 async fn fetch_cached_feed(
     cache_key: String,
     category: &'static str,
     label: &'static str,
     src: LeagueSource,
-    period: String,
+    url: String,
 ) -> Result<Vec<MatchCard>, String> {
     if let Some((at, list)) = FEED_CACHE.lock().unwrap().get(&cache_key) {
         if at.elapsed() < FEED_TTL {
@@ -1322,8 +1345,7 @@ async fn fetch_cached_feed(
         }
     }
     let cards = match src {
-        LeagueSource::Espn(sport, slug) => {
-            let url = format!("{ESPN_BASE}/{sport}/{slug}/scoreboard?dates={period}");
+        LeagueSource::Espn(sport, _) => {
             let sb: EspnScoreboard = get_json(&url).await?;
             if sport == "racing" {
                 parse_espn_motorsport_events(sb, label)
@@ -1331,10 +1353,7 @@ async fn fetch_cached_feed(
                 parse_espn_team_events(sb, category, label)
             }
         }
-        LeagueSource::EuroLeague(comp) => {
-            let url = format!(
-                "{EUROLEAGUE_BASE}/competitions/{comp}/seasons/{comp}{period}/games?limit=500"
-            );
+        LeagueSource::EuroLeague(_) => {
             let resp: EuroLeagueResp = get_json(&url).await?;
             parse_euroleague_games(resp, label)
         }
@@ -1345,6 +1364,96 @@ async fn fetch_cached_feed(
         .unwrap()
         .insert(cache_key, (Instant::now(), cards.clone()));
     Ok(cards)
+}
+
+#[derive(Deserialize)]
+struct EspnTeamsResp {
+    #[serde(default)]
+    sports: Vec<EspnTeamsSport>,
+}
+
+#[derive(Deserialize)]
+struct EspnTeamsSport {
+    #[serde(default)]
+    leagues: Vec<EspnTeamsLeague>,
+}
+
+#[derive(Deserialize)]
+struct EspnTeamsLeague {
+    #[serde(default)]
+    teams: Vec<EspnTeamWrap>,
+}
+
+#[derive(Deserialize)]
+struct EspnTeamWrap {
+    team: EspnTeamEntry,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EspnTeamEntry {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    display_name: String,
+    #[serde(default)]
+    short_display_name: String,
+    #[serde(default)]
+    location: String,
+    #[serde(default)]
+    name: String,
+}
+
+const TEAMS_TTL: Duration = Duration::from_secs(12 * 3600);
+
+/// Ligin takım listesi: (ESPN takım kimliği, aranacak sadeleştirilmiş adlar).
+type TeamList = Vec<(String, String)>;
+
+static TEAMS_CACHE: LazyLock<Mutex<HashMap<String, (Instant, TeamList)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+async fn espn_teams(sport: &str, slug: &str) -> TeamList {
+    let url = format!("{ESPN_BASE}/{sport}/{slug}/teams");
+    if let Some((at, list)) = TEAMS_CACHE.lock().unwrap().get(&url) {
+        if at.elapsed() < TEAMS_TTL {
+            return list.clone();
+        }
+    }
+    let Ok(resp) = get_json::<EspnTeamsResp>(&url).await else {
+        return Vec::new();
+    };
+    let list: TeamList = resp
+        .sports
+        .into_iter()
+        .flat_map(|s| s.leagues)
+        .flat_map(|l| l.teams)
+        .map(|w| w.team)
+        .filter(|t| !t.id.is_empty() && t.id.bytes().all(|b| b.is_ascii_digit()))
+        .map(|t| {
+            let hay = fold_ascii(&format!(
+                "{} {} {} {}",
+                t.display_name, t.short_display_name, t.location, t.name
+            ));
+            (t.id, hay)
+        })
+        .collect();
+    TEAMS_CACHE
+        .lock()
+        .unwrap()
+        .insert(url, (Instant::now(), list.clone()));
+    list
+}
+
+/// `from`..=`to` (UTC gün sayısı) aralığının kapsadığı aylar.
+fn months_between(from: i64, to: i64) -> Vec<(i32, u32)> {
+    let (fy, fm, _) = civil_from_days(from);
+    let (ty, tm, _) = civil_from_days(to);
+    let mut out = vec![(fy, fm)];
+    while *out.last().unwrap() < (ty, tm) {
+        let (y, m) = *out.last().unwrap();
+        out.push(shift_ym(y, m, 1));
+    }
+    out
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1367,11 +1476,15 @@ impl WindowMode {
     }
 }
 
+/// Varsayılan pencere: bugünden 30 gün geri, 7 gün ileri.
+const PAST_DAYS: i64 = 30;
+const AHEAD_DAYS: i64 = 7;
+
 async fn fetch_category_cards(
     cat_id: &str,
     league_filter: &str,
     win: WindowMode,
-    has_search: bool,
+    search: &str,
 ) -> Result<Vec<MatchCard>, String> {
     let (category, leagues): (&'static str, &[LeagueDef]) = match cat_id {
         "football" => ("football", FOOTBALL_LEAGUES),
@@ -1381,10 +1494,33 @@ async fn fetch_category_cards(
     };
 
     let now = now_epoch_secs();
-    let (year, month, day) = civil_from_days(now.div_euclid(86_400));
+    let today = now.div_euclid(86_400);
+    let (year, month, _) = civil_from_days(today);
+    let q = fold_ascii(search);
+    let q_toks: Vec<&str> = q.split_whitespace().collect();
+    let has_search = !q_toks.is_empty();
+    // Kısa sorgularda (ör. "fc") takım/lig taraması yapılmaz; yalnız güncel kartlar süzülür.
+    let deep_search = q.chars().filter(|c| !c.is_whitespace()).count() >= 3;
+    let leagues: Vec<&LeagueDef> = leagues
+        .iter()
+        .filter(|l| l.matches_filter(league_filter))
+        .collect();
     let mut calls = Vec::new();
 
-    for l in leagues.iter().filter(|l| l.matches_filter(league_filter)) {
+    // ESPN tarih aralığı (`dates=YYYYMMDD-YYYYMMDD`) istekleri 400 döndüğü için aralık
+    // ay ay (`dates=YYYYMM`) çekilir; pencere dışı maçlar sonra tarihle süzülür.
+    let (from, to) = match win {
+        WindowMode::Current => (today - PAST_DAYS, today + AHEAD_DAYS),
+        WindowMode::Results => (today - PAST_DAYS, today),
+        WindowMode::Upcoming => (today - 1, today + 30),
+    };
+    let from = if has_search {
+        from.min(today - PAST_DAYS)
+    } else {
+        from
+    };
+
+    for l in &leagues {
         let label = l.label();
         match l.source {
             LeagueSource::Espn("racing", _) => {
@@ -1398,37 +1534,89 @@ async fn fetch_category_cards(
                 for y in years {
                     let p = y.to_string();
                     let key = format!("espn:{category}:{label}:{p}");
-                    calls.push(fetch_cached_feed(key, category, label, l.source, p));
+                    calls.push(fetch_cached_feed(
+                        key,
+                        category,
+                        label,
+                        l.source,
+                        feed_url(l.source, &p),
+                    ));
                 }
             }
             LeagueSource::Espn(_, _) => {
-                let mut yms = vec![(year, month)];
-                if win == WindowMode::Results
-                    || has_search
-                    || (win == WindowMode::Current && day <= 8)
-                {
-                    let prev = shift_ym(year, month, -1);
-                    if !yms.contains(&prev) {
-                        yms.push(prev);
-                    }
+                let mut periods: Vec<String> = months_between(from, to)
+                    .into_iter()
+                    .map(|(y, m)| ym_str(y, m))
+                    .collect();
+                // Lig adıyla aramada ligin bütün sezonu (iki takvim yılı) çekilir.
+                let league_hit = deep_search
+                    && [l.label_tr, l.label_en]
+                        .iter()
+                        .any(|n| q_toks.iter().all(|t| fold_ascii(n).contains(t)));
+                if league_hit {
+                    let other = if month >= 7 { year + 1 } else { year - 1 };
+                    periods = vec![year.to_string(), other.to_string()];
                 }
-                if win == WindowMode::Upcoming || (win == WindowMode::Current && day >= 22) {
-                    let next = shift_ym(year, month, 1);
-                    if !yms.contains(&next) {
-                        yms.push(next);
-                    }
-                }
-                for (y, m) in yms {
-                    let p = ym_str(y, m);
+                for p in periods {
                     let key = format!("espn:{category}:{label}:{p}");
-                    calls.push(fetch_cached_feed(key, category, label, l.source, p));
+                    calls.push(fetch_cached_feed(
+                        key,
+                        category,
+                        label,
+                        l.source,
+                        feed_url(l.source, &p),
+                    ));
                 }
             }
             LeagueSource::EuroLeague(comp) => {
                 let season_year = if month >= 8 { year } else { year - 1 };
                 let p = season_year.to_string();
                 let key = format!("el:{comp}:{p}");
-                calls.push(fetch_cached_feed(key, category, label, l.source, p));
+                calls.push(fetch_cached_feed(
+                    key,
+                    category,
+                    label,
+                    l.source,
+                    feed_url(l.source, &p),
+                ));
+            }
+        }
+    }
+
+    // Takım adıyla aramada takımın sezon takvimi (oynanmış maçlar + futbolda kalan fikstür).
+    if deep_search {
+        let espn: Vec<(&LeagueDef, &'static str, &'static str)> = leagues
+            .iter()
+            .filter_map(|l| match l.source {
+                LeagueSource::Espn(sport, slug) if sport != "racing" => Some((*l, sport, slug)),
+                _ => None,
+            })
+            .collect();
+        let lists = futures_util::future::join_all(
+            espn.iter().map(|(_, sport, slug)| espn_teams(sport, slug)),
+        )
+        .await;
+        let mut picked = 0;
+        for ((l, sport, slug), teams) in espn.iter().zip(lists) {
+            for (tid, hay) in teams {
+                if picked >= 8 || !q_toks.iter().all(|t| hay.contains(t)) {
+                    continue;
+                }
+                picked += 1;
+                let base = format!("{ESPN_BASE}/{sport}/{slug}/teams/{tid}/schedule");
+                let mut urls = vec![base.clone()];
+                if *sport == "soccer" {
+                    urls.push(format!("{base}?fixture=true"));
+                }
+                for u in urls {
+                    calls.push(fetch_cached_feed(
+                        format!("espn:{u}"),
+                        category,
+                        l.label(),
+                        l.source,
+                        u,
+                    ));
+                }
             }
         }
     }
@@ -1458,12 +1646,20 @@ async fn fetch_category_cards(
     Ok(all)
 }
 
-fn filter_and_sort_builtin(
-    cards: Vec<MatchCard>,
-    cat_id: &str,
-    win: WindowMode,
-    search: &str,
-) -> Vec<MatchCard> {
+/// Canlı maçlar en üstte; sonra önümüzdeki 7 gün dahil en yeniden eskiye;
+/// daha ileri tarihli fikstür (sezon aramasında) en sonda, yakından uzağa.
+fn recent_first_key(c: &MatchCard, now: i64) -> (i64, i64) {
+    let t = c.date.as_deref().and_then(parse_iso_secs).unwrap_or(now);
+    if c.status.as_deref() == Some("live") {
+        (0, -t)
+    } else if t <= now + AHEAD_DAYS * 86_400 {
+        (1, -t)
+    } else {
+        (2, t)
+    }
+}
+
+fn filter_and_sort_builtin(cards: Vec<MatchCard>, win: WindowMode, search: &str) -> Vec<MatchCard> {
     let now = now_epoch_secs();
     let q = fold_ascii(search);
     let q_toks: Vec<&str> = q.split_whitespace().collect();
@@ -1482,18 +1678,13 @@ fn filter_and_sort_builtin(
                 q_toks.iter().all(|t| hay.contains(t))
             })
             .collect();
-        matched.sort_by_key(|c| {
-            let t = c.date.as_deref().and_then(parse_iso_secs).unwrap_or(now);
-            let live_rank = i64::from(c.status.as_deref() != Some("live"));
-            (live_rank, (t - now).abs())
-        });
-        matched.truncate(200);
+        matched.sort_by_key(|c| recent_first_key(c, now));
+        matched.truncate(600);
         return matched;
     }
 
-    let is_motor = cat_id == "motorsport";
-    let past_horizon = if is_motor { 60 * 86_400 } else { 7 * 86_400 };
-    let future_horizon = if is_motor { 60 * 86_400 } else { 10 * 86_400 };
+    let past_horizon = PAST_DAYS * 86_400;
+    let future_horizon = AHEAD_DAYS * 86_400;
 
     let mut filtered: Vec<MatchCard> = cards
         .iter()
@@ -1520,30 +1711,12 @@ fn filter_and_sort_builtin(
         let st = c.status.as_deref().unwrap_or("pre");
         let t = c.date.as_deref().and_then(parse_iso_secs).unwrap_or(now);
         match win {
-            WindowMode::Current => {
-                // 0: canlı, 1: bugün ve son 4 gün (tekrarlar + güncel), 2: yaklaşan, 3: daha eski.
-                let group = if st == "live" {
-                    0
-                } else if t >= now - 4 * 86_400 && t <= now + 36 * 3600 {
-                    1
-                } else if t > now {
-                    2
-                } else {
-                    3
-                };
-                let sub = match group {
-                    0 => t,
-                    1 => (t - now).abs(),
-                    2 => t - now,
-                    _ => now - t,
-                };
-                (group, sub)
-            }
-            WindowMode::Results => (0, -t),
+            WindowMode::Current => recent_first_key(c, now),
+            WindowMode::Results => (1, -t),
             WindowMode::Upcoming => (i64::from(st != "live"), t),
         }
     });
-    filtered.truncate(250);
+    filtered.truncate(600);
     filtered
 }
 
@@ -1571,6 +1744,37 @@ fn enc(s: &str) -> String {
     seg(s).replace(':', "%3A")
 }
 
+/// Arama: kurulu spor addon'larının `search` filtresi bildiren kataloglarına
+/// standart `…/catalog/<tip>/<id>/search=<sorgu>.json` isteği.
+async fn addon_search(dir: &Path, query: &str) -> Vec<MatchCard> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let extra = [("search".to_string(), q.to_string())];
+    let urls: Vec<String> = addons(dir)
+        .iter()
+        .flat_map(|a| {
+            a.catalogs
+                .iter()
+                .filter(|c| c.extra.iter().any(|e| e.name == "search"))
+                .map(|c| catalog_url(a.base(), c, &extra))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let results = futures_util::future::join_all(urls.iter().map(|u| get_json::<Metas>(u))).await;
+    let mut out: Vec<MatchCard> = Vec::new();
+    for m in results.into_iter().flatten() {
+        for c in m.metas {
+            if valid_kind(&c.kind) && valid_id(&c.id) && !out.iter().any(|x| x.id == c.id) {
+                out.push(c);
+            }
+        }
+    }
+    out.truncate(300);
+    out
+}
+
 pub async fn catalog(
     dir: &Path,
     addon: &str,
@@ -1590,20 +1794,27 @@ pub async fn catalog(
         let win = WindowMode::parse(find_param("window"));
         let search = find_param("search");
         if id == "all" {
-            let (fb, bb, ms) = futures_util::future::join3(
-                fetch_category_cards("football", "", win, !search.is_empty()),
-                fetch_category_cards("basketball", "", win, !search.is_empty()),
-                fetch_category_cards("motorsport", "", win, !search.is_empty()),
+            let (fb, bb, ms, from_addons) = futures_util::future::join4(
+                fetch_category_cards("football", "", win, search),
+                fetch_category_cards("basketball", "", win, search),
+                fetch_category_cards("motorsport", "", win, search),
+                addon_search(dir, search),
             )
             .await;
             let mut combined = Vec::new();
             for list in [fb, bb, ms].into_iter().flatten() {
                 combined.extend(list);
             }
-            return Ok(filter_and_sort_builtin(combined, "all", win, search));
+            let mut out = filter_and_sort_builtin(combined, win, search);
+            for c in from_addons {
+                if !out.iter().any(|x| x.id == c.id) {
+                    out.push(c);
+                }
+            }
+            return Ok(out);
         }
-        let raw = fetch_category_cards(id, league, win, !search.is_empty()).await?;
-        return Ok(filter_and_sort_builtin(raw, id, win, search));
+        let raw = fetch_category_cards(id, league, win, search).await?;
+        return Ok(filter_and_sort_builtin(raw, win, search));
     }
 
     let a = addons(dir)
@@ -2002,6 +2213,43 @@ mod tests {
             clean_gp_display_name("Etihad Airways Abu Dhabi Grand Prix"),
             "Abu Dhabi Grand Prix"
         );
+    }
+
+    #[test]
+    fn default_window_months() {
+        // 2026-12-04: 30 gün geri 2026-11-04, 7 gün ileri 2026-12-11 → Kasım + Aralık.
+        let today = days_from_civil(2026, 12, 4);
+        assert_eq!(
+            months_between(today - PAST_DAYS, today + AHEAD_DAYS),
+            vec![(2026, 11), (2026, 12)]
+        );
+        let today = days_from_civil(2027, 1, 28);
+        assert_eq!(
+            months_between(today - PAST_DAYS, today + AHEAD_DAYS),
+            vec![(2026, 12), (2027, 1), (2027, 2)]
+        );
+    }
+
+    #[test]
+    fn recent_first_order() {
+        let now = days_from_civil(2026, 12, 4) * 86_400 + 12 * 3600;
+        let card = |id: &str, date: &str, status: &str| MatchCard {
+            id: id.into(),
+            date: Some(date.into()),
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        let mut v = [
+            card("old", "2026-11-10T18:00Z", "final"),
+            card("far", "2027-02-01T18:00Z", "pre"),
+            card("soon", "2026-12-06T18:00Z", "pre"),
+            card("live", "2026-12-04T11:00Z", "live"),
+            card("yday", "2026-12-03T18:00Z", "final"),
+            card("later", "2027-01-10T18:00Z", "pre"),
+        ];
+        v.sort_by_key(|c| recent_first_key(c, now));
+        let ids: Vec<&str> = v.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["live", "soon", "yday", "old", "later", "far"]);
     }
 
     #[test]
