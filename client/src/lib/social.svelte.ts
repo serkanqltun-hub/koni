@@ -45,6 +45,9 @@ export async function startSocial(server: string) {
         remoteHandler?.(m as unknown as RemoteOp);
       } else if (m.t === "hello") {
         social.online = true;
+        // Açılışta profil isteği düşmüş olabilir (ağ henüz hazır değil); lobi yeniden
+        // bağlanınca bir daha sorulur, yoksa ad etiketi, fotoğraf ve admin girişi hiç gelmez.
+        if (!social.profile) refreshProfile();
       } else if (m.t === "offline" || m.t === "error") {
         social.online = false;
       }
