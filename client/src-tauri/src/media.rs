@@ -85,8 +85,6 @@ pub struct Stream {
     pub cover: Option<String>,
     /// Yakalanan akış içeriğinden HLS: FFmpeg'e biçim söylenir (`sniff_hls`).
     pub hls: bool,
-    /// Dosyaya özel mpv seçenekleri (ör. Spor'da varsayılan ses izi: `aid` / `alang`).
-    pub opts: Vec<(String, String)>,
 }
 
 impl Stream {
@@ -102,7 +100,6 @@ impl Stream {
             audios: Vec::new(),
             cover: None,
             hls: false,
-            opts: Vec::new(),
         }
     }
 }
@@ -317,9 +314,6 @@ pub fn load(mpv: &Player, s: &Stream) -> Result<(), String> {
     }
     if s.hls {
         extra.push(("demuxer-lavf-format", "hls"));
-    }
-    for (k, v) in &s.opts {
-        extra.push((k.as_str(), v.as_str()));
     }
     mpv.load_stream(&s.video, s.audio.as_deref(), &s.title, &extra)
         .map_err(|e| e.to_string())?;

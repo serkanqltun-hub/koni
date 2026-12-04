@@ -18,7 +18,6 @@ mod lounge;
 mod media;
 mod page;
 mod sniffer;
-mod sport;
 mod spotify;
 mod sync;
 mod tracks;
@@ -235,11 +234,6 @@ pub fn run() {
             commands::catalog_episodes,
             commands::addon_streams,
             commands::debrid_open,
-            commands::sport_catalogs,
-            commands::sport_catalog,
-            commands::sport_match,
-            commands::sport_open,
-            commands::sport_chapters,
             commands::debrid_check,
             commands::set_lang,
             update::update_check,

@@ -349,7 +349,7 @@ export interface MediaEvent {
   /** `no_provider`: kişisel kaynaklı (`debrid`) medya ama bu bilgisayarda anahtar da eklenti de yok. */
   status: "resolving" | "downloading" | "ready" | "error" | "need_file" | "no_provider";
   /** `debrid`: `src` torrentin infoHash'i; herkes kendi Real-Debrid hesabıyla çözer. */
-  kind: "url" | "file" | "download" | "debrid" | "page" | "match";
+  kind: "url" | "file" | "download" | "debrid" | "page";
   src: string;
   title: string;
   /** `download`: görev kimliği (`dl_status.taskId`). */
@@ -497,8 +497,7 @@ export function setRelay(on: boolean) {
   return invoke<void>("set_relay", { on });
 }
 /** Kullanıcının eklediği addon (manifest adresi yalnızca bu bilgisayarda durur). */
-export interface Addon { url: string; name: string; types?: string[]; catalogs?: { type: string; id: string; name: string }[] }
-export const isSportAddon = (a: Addon) => Boolean(a.types?.includes("sports") || a.catalogs?.length);
+export interface Addon { url: string; name: string }
 export const addonsList = () => invoke<Addon[]>("addons_list");
 export const addonAdd = (url: string) => invoke<Addon[]>("addon_add", { url });
 export const addonRemove = (url: string) => invoke<Addon[]>("addon_remove", { url });
@@ -515,31 +514,6 @@ export const posterImg = (ref: string) => `https://images.metahub.space/poster/m
 export const catalogEpisodes = (id: string) => invoke<Episode[]>("catalog_episodes", { id });
 /** `hash` yoksa kaynak addon'un kendi hesabıyla çözülmüştür: odada paylaşılamaz. */
 export interface Source { addon: string; name: string; title: string; hash: string | null; url?: string | null; idx: number | null; file: string }
-// ---------------------------------------------------------------- Spor (dahili fikstür + `sports` addon'ları)
-export interface CatalogExtra { name: string; options?: string[]; isRequired: boolean }
-export interface SportCatalog { addon: string; addonName: string; kind: string; id: string; name: string; extra: CatalogExtra[] }
-export interface MatchSession { id: string; name: string; date?: string | null }
-export interface MatchCard {
-  id: string; type: string; name: string; poster?: string | null; releaseInfo?: string | null; description?: string | null; posterShape?: string | null;
-  category?: string | null; league?: string | null; leagueLogo?: string | null; date?: string | null;
-  status?: string | null; statusText?: string | null; venue?: string | null; stage?: string | null;
-  homeTeam?: string | null; awayTeam?: string | null; homeLogo?: string | null; awayLogo?: string | null;
-  homeColor?: string | null; awayColor?: string | null; score?: string | null; sessions?: MatchSession[];
-}
-export interface Chapter { time: number; title: string }
-export interface MatchMeta { id: string; name: string; poster?: string | null; background?: string | null; description?: string | null; releaseInfo?: string | null; chapters: Chapter[] }
-export interface SportStream { addon: string; name: string; title: string; url: string; audioLang?: string | null; chapters: Chapter[] }
-export const sportCatalogs = () => invoke<SportCatalog[]>("sport_catalogs");
-/** `extra`: katalog filtreleri (`genre`, `season`, `search`, `skip`…), manifestte olmayanlar atlanır. */
-export const sportCatalog = (c: SportCatalog, extra: [string, string][] = []) =>
-  invoke<MatchCard[]>("sport_catalog", { addon: c.addon, kind: c.kind, id: c.id, extra });
-export const sportMatch = (kind: string, id: string) =>
-  invoke<{ meta: MatchMeta | null; streams: SportStream[]; errors: string[] }>("sport_match", { kind, id });
-/** Odadaysa odaya yalnız maç kimliği gider; herkes kendi addon'undan açar. */
-export const sportOpen = (kind: string, id: string, title: string, url?: string) =>
-  invoke<string>("sport_open", { kind, id, title, url: url ?? null });
-export const sportChapters = (id: string) => invoke<Chapter[]>("sport_chapters", { id });
-
 export const addonStreams = (kind: "movie" | "series", id: string) =>
   invoke<{ sources: Source[]; errors: string[] }>("addon_streams", { kind, id });
 /** Odadaysa yalnızca torrent odaya gider, herkes kendi hesabıyla çözer. Döner: başlık. */

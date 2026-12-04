@@ -36,7 +36,7 @@ pub fn http() -> &'static reqwest::Client {
     &CLIENT
 }
 
-pub(crate) async fn get_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
+async fn get_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
     let res = http()
         .get(url)
         .send()
@@ -54,44 +54,11 @@ pub(crate) async fn get_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<
 pub struct Addon {
     pub url: String,
     pub name: String,
-    /// Manifestteki `types` (eski kayıtlarda boş: her türe sorulur).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub types: Vec<String>,
-    /// Manifestteki `resources` adları (eski kayıtlarda boş).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub resources: Vec<String>,
-    /// Spor sekmesinde gösterilen `sports` katalogları.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub catalogs: Vec<Catalog>,
-}
-
-/// Manifestteki bir katalog (`catalogs[]`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct Catalog {
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub id: String,
-    #[serde(default)]
-    pub name: String,
-    /// Katalog filtreleri (`genre`, `search`, `skip`…); isteğe `ad=değer` olarak eklenir.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub extra: Vec<Extra>,
-}
-
-/// Katalog `extra` girdisi.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Extra {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub options: Vec<String>,
-    #[serde(default)]
-    pub is_required: bool,
 }
 
 impl Addon {
     /// Kaynak isteklerinin kökü (`…/manifest.json` olmadan).
-    pub(crate) fn base(&self) -> &str {
+    fn base(&self) -> &str {
         self.url
             .strip_suffix(MANIFEST)
             .unwrap_or(&self.url)
@@ -146,10 +113,6 @@ struct Manifest {
     name: String,
     #[serde(default)]
     resources: Vec<Resource>,
-    #[serde(default)]
-    types: Vec<String>,
-    #[serde(default)]
-    catalogs: Vec<Catalog>,
 }
 
 /// `resources` öğesi: düz ad ya da `{ name, types, idPrefixes }`.
@@ -160,53 +123,32 @@ enum Resource {
     Full { name: String },
 }
 
-/// Manifesti doğrular (kaynak ya da spor katalogu sunmalı) ve listeye ekler; aynı adres
-/// yeniden eklenirse kaydı tazelenir.
+/// Manifesti doğrular (kaynak sunmalı) ve listeye ekler; aynı adres yeniden eklenmez.
 pub async fn add(dir: &Path, url: &str) -> Result<Vec<Addon>, String> {
     let url = normalize_manifest(url)?;
     let m: Manifest = get_json(&url)
         .await
         .map_err(|e| tr!("manifest okunamadı: {e}", "couldn't read manifest: {e}"))?;
-    let resources: Vec<String> = m
-        .resources
-        .iter()
-        .map(|r| match r {
-            Resource::Name(n) | Resource::Full { name: n } => n.clone(),
-        })
-        .collect();
-    let streams = resources.iter().any(|n| n == "stream" || n == "subtitles");
-    let catalogs: Vec<Catalog> = m
-        .catalogs
-        .into_iter()
-        .filter(|c| c.kind == crate::sport::SPORTS && !c.id.trim().is_empty())
-        .collect();
-    // `sports` tipli addon kendiliğinden Spor sekmesine düşer (yalnız katalog da olabilir).
-    if !streams && catalogs.is_empty() {
+    let streams = m.resources.iter().any(|r| match r {
+        Resource::Name(n) | Resource::Full { name: n } => n == "stream" || n == "subtitles",
+    });
+    if !streams {
         return Err(tr!(
             "{} kaynak (stream) sunmuyor",
             "{} doesn't offer streams",
             m.name
         ));
     }
-    let name = if m.name.trim().is_empty() {
-        url.clone()
-    } else {
-        m.name.trim().to_string()
-    };
-    let entry = Addon {
-        url,
-        name,
-        types: m.types,
-        resources,
-        catalogs,
-    };
-    // Aynı adres yeniden eklenirse manifest tazelenir (yeni katalog ve filtreler).
     let mut list = load(dir);
-    match list.iter_mut().find(|a| a.url == entry.url) {
-        Some(old) => *old = entry,
-        None => list.push(entry),
+    if !list.iter().any(|a| a.url == url) {
+        let name = if m.name.trim().is_empty() {
+            url.clone()
+        } else {
+            m.name.trim().to_string()
+        };
+        list.push(Addon { url, name });
+        save(dir, &list)?;
     }
-    save(dir, &list)?;
     Ok(list)
 }
 
@@ -404,11 +346,7 @@ pub async fn streams(addons: &[Addon], kind: &str, id: &str) -> Result<StreamLis
     if !matches!(kind, "movie" | "series") || !valid_id(id) {
         return Err(trs("geçersiz başlık", "invalid title").into());
     }
-    // Yalnız spor sunan addon'a film/dizi sorulmaz (eski kayıtlarda `types` boş: sorulur).
-    let addons = addons
-        .iter()
-        .filter(|a| a.types.is_empty() || a.types.iter().any(|t| t == kind));
-    let calls = addons.map(|a| async move {
+    let calls = addons.iter().map(|a| async move {
         let url = format!("{}/stream/{kind}/{id}.json", a.base());
         (a, get_json::<Streams>(&url).await)
     });
@@ -1159,9 +1097,6 @@ mod tests {
         let a = Addon {
             url: "https://addon.example/cfg/manifest.json".into(),
             name: "A".into(),
-            types: Vec::new(),
-            resources: Vec::new(),
-            catalogs: Vec::new(),
         };
         assert_eq!(a.base(), "https://addon.example/cfg");
     }

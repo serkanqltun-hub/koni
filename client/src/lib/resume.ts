@@ -4,10 +4,10 @@
 import { listsGet, listsProgress, listsRemove, type Progress } from "./player";
 import { markFileSeen } from "./library.svelte";
 
-/** Kaydedilen medya. `debrid`'de `src` infoHash, `file`/`idx` dosya ipucu; `match`'te `src` maç kimliği, `file` katalog tipi. */
+/** Kaydedilen medya. `debrid`'de `src` infoHash, `file`/`idx` dosya ipucu. */
 export interface ResumeMedia {
   src: string;
-  kind: "url" | "file" | "download" | "debrid" | "match";
+  kind: "url" | "file" | "download" | "debrid";
   title: string;
   file?: string;
   idx?: number;
@@ -28,10 +28,11 @@ export interface ResumeEntry extends Omit<ResumeMedia, "kind"> {
 const KEY = "koni.resume";
 const MAX = 20;
 
+/** Eski sürümün maç kayıtları (`kind: "match"`) artık açılmadığı için listede gösterilmez. */
 export function loadResume(): ResumeEntry[] {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((r) => r && typeof r.src === "string" && typeof r.pos === "number" && typeof r.duration === "number") : [];
+    return Array.isArray(v) ? v.filter((r) => r && typeof r.src === "string" && typeof r.pos === "number" && typeof r.duration === "number" && r.kind !== "match") : [];
   } catch {
     return [];
   }
