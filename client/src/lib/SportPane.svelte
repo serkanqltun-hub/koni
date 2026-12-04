@@ -95,14 +95,15 @@
     cards = [];
     more = false;
     if (!c) return;
-    // Üst çubuktan arama yapıldığında tüm dahili spor kategorilerinde birden ara.
-    const target = s && c.addon === BUILTIN ? ALL_CAT : c;
-    const reqParams: [string, string][] = s && c.addon === BUILTIN ? [["search", s]] : p;
+    // Arama her zaman birleşik: dahili fikstür (takım/lig sezonu dahil) + spor addon'larının
+    // `search` destekleyen katalogları; sonuçlar kimliğe göre tekilleştirilir.
+    const target = s ? ALL_CAT : c;
+    const reqParams: [string, string][] = s ? [["search", s]] : p;
     const key = JSON.stringify([target.addon, target.id, reqParams]);
     loadKey = key;
     loading = true;
     sportCatalog(target, reqParams)
-      .then((list) => { if (loadKey === key) { cards = list; more = canPage && list.length > 0; } })
+      .then((list) => { if (loadKey === key) { cards = list; more = !s && canPage && list.length > 0; } })
       .catch((e) => onError(String(e)))
       .finally(() => { if (loadKey === key) loading = false; });
   });
